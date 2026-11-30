@@ -12,22 +12,6 @@
 
 import { load } from 'js-yaml';
 
-/**
- * The editor name ends up as `metadata.name` of a DevWorkspaceTemplate, so it
- * has to be a RFC 1123 subdomain.
- */
-export const MAX_EDITOR_NAME_LENGTH = 253;
-
-const EDITOR_NAME_REGEXP = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/;
-
-export function isValidEditorName(editorName: string): boolean {
-  return (
-    editorName.length > 0 &&
-    editorName.length <= MAX_EDITOR_NAME_LENGTH &&
-    EDITOR_NAME_REGEXP.test(editorName)
-  );
-}
-
 /** The keys that tell an editor devfile or a reference to one from any other YAML. */
 const DEFINITION_KEYS = ['schemaVersion', 'reference', 'id', 'inline'] as const;
 
