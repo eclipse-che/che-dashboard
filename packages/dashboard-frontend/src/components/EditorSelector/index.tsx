@@ -37,7 +37,9 @@ export type Props = MappedProps & {
 };
 export type State = {
   selectedEditorId: string;
+  /** `metadata.name` of the custom editor definition, when it carries one. */
   customEditorName: string | undefined;
+  isCustomEditorSelected: boolean;
   isCustomEditorModalOpen: boolean;
 };
 
@@ -48,35 +50,46 @@ class EditorSelector extends React.PureComponent<Props, State> {
     this.state = {
       selectedEditorId: '',
       customEditorName: undefined,
+      isCustomEditorSelected: false,
       isCustomEditorModalOpen: false,
     };
   }
 
   private handleDefaultEditorSelect(): void {
-    this.setState({ selectedEditorId: '', customEditorName: undefined });
+    this.setState({
+      selectedEditorId: '',
+      customEditorName: undefined,
+      isCustomEditorSelected: false,
+    });
     this.props.onSelect(undefined, undefined);
   }
 
   private handleEditorSelect(editorId: string): void {
-    this.setState({ selectedEditorId: editorId, customEditorName: undefined });
+    this.setState({
+      selectedEditorId: editorId,
+      customEditorName: undefined,
+      isCustomEditorSelected: false,
+    });
     this.props.onSelect(editorId, undefined);
   }
 
   private handleCustomEditorSelect(
-    editorName: string,
     editorDefinition: string | undefined,
-    editorImage: string,
+    editorImage: string | undefined,
+    editorName: string | undefined,
   ): void {
     this.setState({
       customEditorName: editorName,
+      isCustomEditorSelected: true,
       isCustomEditorModalOpen: false,
     });
-    this.props.onSelect(editorDefinition, editorImage || undefined, editorName);
+    this.props.onSelect(editorDefinition, editorImage, editorName);
   }
 
   render(): React.ReactElement {
     const { editorsVisibilityConfig, defaultEditorId, editors, currentArchitecture } = this.props;
-    const { selectedEditorId, customEditorName, isCustomEditorModalOpen } = this.state;
+    const { selectedEditorId, customEditorName, isCustomEditorSelected, isCustomEditorModalOpen } =
+      this.state;
 
     return (
       <Panel>
@@ -92,6 +105,7 @@ class EditorSelector extends React.PureComponent<Props, State> {
               currentArchitecture={currentArchitecture}
               selectedEditorId={selectedEditorId}
               customEditorName={customEditorName}
+              isCustomEditorSelected={isCustomEditorSelected}
               canUseCustomEditor={this.props.canUseCustomEditor}
               onSelect={editorId => this.handleEditorSelect(editorId)}
               onDefaultEditorClick={() => this.handleDefaultEditorSelect()}
@@ -101,8 +115,8 @@ class EditorSelector extends React.PureComponent<Props, State> {
             <CustomEditorModal
               isOpen={isCustomEditorModalOpen}
               onClose={() => this.setState({ isCustomEditorModalOpen: false })}
-              onSave={(editorName, editorDefinition, editorImage) =>
-                this.handleCustomEditorSelect(editorName, editorDefinition, editorImage)
+              onSave={(editorDefinition, editorImage, editorName) =>
+                this.handleCustomEditorSelect(editorDefinition, editorImage, editorName)
               }
             />
           </PanelMainBody>

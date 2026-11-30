@@ -12,6 +12,7 @@
 
 import { Architecture } from '@eclipse-che/common';
 import {
+  Divider,
   Dropdown,
   DropdownItem,
   DropdownList,
@@ -19,8 +20,11 @@ import {
   FlexItem,
   Form,
   FormGroup,
+  MenuSearch,
+  MenuSearchInput,
   MenuToggle,
   MenuToggleElement,
+  SearchInput,
   Select,
   SelectList,
   SelectOption,
@@ -44,8 +48,10 @@ export type Props = {
   onSelect: (editorId: string) => void;
   onDefaultEditorClick: () => void;
   onCustomEditorClick: () => void;
-  /** Name of the selected custom editor, if one is selected. */
+  /** Name of the selected custom editor, when its definition carries one. */
   customEditorName?: string;
+  /** Whether the custom editor is the current selection. */
+  isCustomEditorSelected?: boolean;
   /** Whether the consumer can act on a custom editor. Defaults to true. */
   canUseCustomEditor?: boolean;
 };
@@ -54,6 +60,7 @@ export type State = {
   isEditorDropdownOpen: boolean;
   isVersionSelectOpen: boolean;
   sortedEditorsByName: Map<string, che.Plugin[]>;
+  filterValue: string;
 };
 
 const FIELD_ID = 'editor-selector';
@@ -63,6 +70,8 @@ const GROUP_PRIORITY = 'che-code';
 const ALLOWED_TAGS = ['Tech Preview', 'Deprecated'];
 
 export class EditorDropdown extends React.PureComponent<Props, State> {
+  private readonly searchRef = React.createRef<HTMLInputElement>();
+
   constructor(props: Props) {
     super(props);
 
@@ -71,7 +80,49 @@ export class EditorDropdown extends React.PureComponent<Props, State> {
       isEditorDropdownOpen: false,
       isVersionSelectOpen: false,
       sortedEditorsByName: new Map<string, che.Plugin[]>(),
+      filterValue: '',
     };
+  }
+
+  /** The filter is per-visit, so it is dropped when the menu closes. */
+  private setDropdownOpen(isEditorDropdownOpen: boolean): void {
+    if (isEditorDropdownOpen) {
+      this.setState({ isEditorDropdownOpen: true });
+      // the menu is not in the DOM until after this render
+      window.requestAnimationFrame(() => this.searchRef.current?.focus());
+      return;
+    }
+
+    this.setState({ isEditorDropdownOpen: false, filterValue: '' });
+  }
+
+  /** Editor names left after the search filter, in display order. */
+  private getMatchingEditorNames(): string[] {
+    const query = this.state.filterValue.trim().toLowerCase();
+    const editorNames = this.getEditorsByName();
+
+    if (query === '') {
+      return editorNames;
+    }
+
+    return editorNames.filter(editorName => {
+      const editorsGroup = this.state.sortedEditorsByName.get(editorName);
+      const displayName = editorsGroup?.[0]?.displayName || editorName;
+
+      return displayName.toLowerCase().includes(query) || editorName.toLowerCase().includes(query);
+    });
+  }
+
+  private handleSearchKeyDown(event: React.KeyboardEvent): void {
+    if (event.key !== 'Enter') {
+      return;
+    }
+
+    const [firstMatch] = this.getMatchingEditorNames();
+    if (firstMatch !== undefined) {
+      event.preventDefault();
+      this.handleEditorSelect(firstMatch);
+    }
   }
 
   public componentDidMount(): void {
@@ -146,6 +197,7 @@ export class EditorDropdown extends React.PureComponent<Props, State> {
     this.setState({
       selectedId: selectedEditor.id,
       isEditorDropdownOpen: false,
+      filterValue: '',
     });
     this.props.onSelect(selectedEditor.id);
   }
@@ -159,10 +211,9 @@ export class EditorDropdown extends React.PureComponent<Props, State> {
   }
 
   private buildEditorDropdownItems(): React.ReactNode[] {
-    const editorNames = this.getEditorsByName();
-    const { customEditorName } = this.props;
+    const editorNames = this.getMatchingEditorNames();
     const selectedEditor = this.getSelectedEditor();
-    const isCustomEditorSelected = customEditorName !== undefined;
+    const isCustomEditorSelected = this.props.isCustomEditorSelected === true;
     const items: React.ReactNode[] = [];
 
     // Add "Default Editor" as the first option
@@ -170,7 +221,7 @@ export class EditorDropdown extends React.PureComponent<Props, State> {
       <DropdownItem
         key="default-editor"
         onClick={() => {
-          this.setState({ isEditorDropdownOpen: false });
+          this.setState({ isEditorDropdownOpen: false, filterValue: '' });
           this.props.onDefaultEditorClick();
         }}
         isSelected={!isCustomEditorSelected && this.state.selectedId === ''}
@@ -252,15 +303,25 @@ export class EditorDropdown extends React.PureComponent<Props, State> {
       );
     });
 
+    if (editorNames.length === 0) {
+      items.push(
+        <DropdownItem key="no-editors" isAriaDisabled data-testid="no-editors-dropdown-item">
+          {`No editors match "${this.state.filterValue.trim()}"`}
+        </DropdownItem>,
+      );
+    }
+
     // Add custom editor option at the bottom
     if (this.props.canUseCustomEditor !== false) {
+      items.push(<Divider key="custom-editor-divider" component="li" />);
       items.push(
         <DropdownItem
           key="custom-editor"
           onClick={() => {
-            this.setState({ isEditorDropdownOpen: false });
+            this.setState({ isEditorDropdownOpen: false, filterValue: '' });
             this.props.onCustomEditorClick();
           }}
+          isSelected={isCustomEditorSelected}
           data-testid="custom-editor-dropdown-item"
         >
           <div className={styles.itemContent}>
@@ -269,6 +330,7 @@ export class EditorDropdown extends React.PureComponent<Props, State> {
               <span className={styles.itemName}>Custom Editor</span>
             </div>
           </div>
+          <div className={styles.itemDescription}>Point to your own editor definition</div>
         </DropdownItem>,
       );
     }
@@ -317,11 +379,11 @@ export class EditorDropdown extends React.PureComponent<Props, State> {
   }
 
   render(): React.ReactElement {
-    const { isEditorDropdownOpen, isVersionSelectOpen, selectedId } = this.state;
+    const { isEditorDropdownOpen, isVersionSelectOpen, selectedId, filterValue } = this.state;
     const { customEditorName } = this.props;
     const selectedEditor = this.getSelectedEditor();
-    const isCustomEditorSelected = customEditorName !== undefined;
-    const isDefaultEditorSelected = selectedId === '';
+    const isCustomEditorSelected = this.props.isCustomEditorSelected === true;
+    const isDefaultEditorSelected = !isCustomEditorSelected && selectedId === '';
 
     // Show either selected editor or custom editor or default
     let selectedEditorName = 'Default Editor';
@@ -330,7 +392,8 @@ export class EditorDropdown extends React.PureComponent<Props, State> {
     let iconSrc = '';
 
     if (isCustomEditorSelected) {
-      selectedEditorName = customEditorName;
+      // a definition without a `metadata.name` leaves nothing to show but the option itself
+      selectedEditorName = customEditorName !== undefined ? customEditorName : 'Custom Editor';
     } else if (selectedEditor) {
       selectedEditorName = selectedEditor.displayName || selectedEditor.name;
       iconSrc =
@@ -371,7 +434,7 @@ export class EditorDropdown extends React.PureComponent<Props, State> {
                       id={FIELD_ID}
                       ref={toggleRef}
                       isFullWidth
-                      onClick={() => this.setState({ isEditorDropdownOpen: !isEditorDropdownOpen })}
+                      onClick={() => this.setDropdownOpen(!isEditorDropdownOpen)}
                       isExpanded={isEditorDropdownOpen}
                       data-testid="editor-dropdown-toggle"
                     >
@@ -394,8 +457,23 @@ export class EditorDropdown extends React.PureComponent<Props, State> {
                       </div>
                     </MenuToggle>
                   )}
-                  onOpenChange={isOpen => this.setState({ isEditorDropdownOpen: isOpen })}
+                  onOpenChange={isOpen => this.setDropdownOpen(isOpen)}
                 >
+                  <MenuSearch>
+                    <MenuSearchInput>
+                      <SearchInput
+                        ref={this.searchRef}
+                        value={filterValue}
+                        onChange={(_event, value) => this.setState({ filterValue: value })}
+                        onClear={() => this.setState({ filterValue: '' })}
+                        onKeyDown={event => this.handleSearchKeyDown(event)}
+                        placeholder="Search editors"
+                        aria-label="Search editors"
+                        data-testid="editor-search-input"
+                      />
+                    </MenuSearchInput>
+                  </MenuSearch>
+                  <Divider />
                   <DropdownList className={styles.dropdownList}>
                     {this.buildEditorDropdownItems()}
                   </DropdownList>

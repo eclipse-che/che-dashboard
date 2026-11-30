@@ -192,10 +192,23 @@ describe('EditorDropdown', () => {
         defaultEditorId,
         selectedEditorId,
         customEditorName: 'my-custom-editor',
+        isCustomEditorSelected: true,
       });
 
       expect(screen.getByTestId('editor-dropdown-toggle')).toHaveTextContent('my-custom-editor');
       // a custom editor has no versions to choose from
+      expect(screen.queryByTestId('version-select-toggle')).toBeNull();
+    });
+
+    test('a custom editor without a name falls back to the option label', () => {
+      renderComponent({
+        editors,
+        defaultEditorId,
+        selectedEditorId,
+        isCustomEditorSelected: true,
+      });
+
+      expect(screen.getByTestId('editor-dropdown-toggle')).toHaveTextContent('Custom Editor');
       expect(screen.queryByTestId('version-select-toggle')).toBeNull();
     });
   });
@@ -216,6 +229,83 @@ describe('EditorDropdown', () => {
       // 'che-code' comes first, the rest is sorted by name
       expect(editorItems[0]).toHaveTextContent('VS Code - Open Source');
       expect(editorItems[1]).toHaveTextContent('che-idea-server');
+    });
+
+    describe('search filter', () => {
+      test('narrows the entries down to the matching editors', async () => {
+        renderComponent({ editors, defaultEditorId, selectedEditorId });
+
+        await user.click(screen.getByTestId('editor-dropdown-toggle'));
+        await user.type(screen.getByLabelText('Search editors'), 'idea');
+
+        const editorItems = screen.getAllByTestId('editor-dropdown-item');
+        expect(editorItems.length).toEqual(1);
+        expect(editorItems[0]).toHaveTextContent('che-idea-server');
+      });
+
+      test('matches the display name too', async () => {
+        renderComponent({ editors, defaultEditorId, selectedEditorId });
+
+        await user.click(screen.getByTestId('editor-dropdown-toggle'));
+        await user.type(screen.getByLabelText('Search editors'), 'VS Code');
+
+        const editorItems = screen.getAllByTestId('editor-dropdown-item');
+        expect(editorItems.length).toEqual(1);
+        expect(editorItems[0]).toHaveTextContent('VS Code - Open Source');
+      });
+
+      test('the default and the custom entry stay reachable', async () => {
+        renderComponent({ editors, defaultEditorId, selectedEditorId });
+
+        await user.click(screen.getByTestId('editor-dropdown-toggle'));
+        await user.type(screen.getByLabelText('Search editors'), 'idea');
+
+        expect(screen.getByTestId('default-editor-dropdown-item')).toBeInTheDocument();
+        expect(screen.getByTestId('custom-editor-dropdown-item')).toBeInTheDocument();
+      });
+
+      test('reports when nothing matches', async () => {
+        renderComponent({ editors, defaultEditorId, selectedEditorId });
+
+        await user.click(screen.getByTestId('editor-dropdown-toggle'));
+        await user.type(screen.getByLabelText('Search editors'), 'nope');
+
+        expect(screen.queryAllByTestId('editor-dropdown-item')).toHaveLength(0);
+        expect(screen.getByTestId('no-editors-dropdown-item')).toHaveTextContent(
+          'No editors match "nope"',
+        );
+      });
+
+      test('Enter picks the first match', async () => {
+        renderComponent({ editors, defaultEditorId, selectedEditorId });
+
+        await user.click(screen.getByTestId('editor-dropdown-toggle'));
+        await user.type(screen.getByLabelText('Search editors'), 'idea{Enter}');
+
+        // the group's first version wins, the same as clicking the entry
+        expect(mockOnSelect).toHaveBeenCalledWith('che-incubator/che-idea-server/next');
+      });
+
+      test('Enter does nothing while nothing matches', async () => {
+        renderComponent({ editors, defaultEditorId, selectedEditorId });
+
+        await user.click(screen.getByTestId('editor-dropdown-toggle'));
+        await user.type(screen.getByLabelText('Search editors'), 'nope{Enter}');
+
+        expect(mockOnSelect).not.toHaveBeenCalled();
+      });
+
+      test('the filter is dropped when the menu is reopened', async () => {
+        renderComponent({ editors, defaultEditorId, selectedEditorId });
+
+        await user.click(screen.getByTestId('editor-dropdown-toggle'));
+        await user.type(screen.getByLabelText('Search editors'), 'idea');
+        await user.click(screen.getByTestId('editor-dropdown-toggle'));
+        await user.click(screen.getByTestId('editor-dropdown-toggle'));
+
+        expect(screen.getByLabelText('Search editors')).toHaveValue('');
+        expect(screen.getAllByTestId('editor-dropdown-item').length).toEqual(2);
+      });
     });
 
     test('the custom editor entry is hidden when it cannot be used', async () => {
@@ -248,6 +338,7 @@ describe('EditorDropdown', () => {
         defaultEditorId,
         selectedEditorId,
         customEditorName: 'my-custom-editor',
+        isCustomEditorSelected: true,
       });
 
       await user.click(screen.getByTestId('editor-dropdown-toggle'));
@@ -749,6 +840,7 @@ function getComponent(props: Partial<Props>) {
       selectedEditorId={props.selectedEditorId}
       editorsVisibilityConfig={props.editorsVisibilityConfig}
       customEditorName={props.customEditorName}
+      isCustomEditorSelected={props.isCustomEditorSelected}
       canUseCustomEditor={props.canUseCustomEditor}
       onSelect={mockOnSelect}
       onDefaultEditorClick={mockOnDefaultEditorClick}

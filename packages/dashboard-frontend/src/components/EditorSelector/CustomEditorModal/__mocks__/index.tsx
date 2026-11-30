@@ -24,7 +24,7 @@ export class CustomEditorModal extends React.PureComponent<Props> {
         <span data-testid="custom-editor-modal-is-open">{isOpen.toString()}</span>
         <button
           data-testid="custom-editor-modal-save"
-          onClick={() => onSave('che-code', 'schemaVersion: 2.2.2', 'quay.io/my/editor')}
+          onClick={() => onSave('schemaVersion: 2.2.2', 'quay.io/my/editor', 'che-code')}
         >
           Save
         </button>
