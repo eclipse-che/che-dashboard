@@ -1180,9 +1180,7 @@
 | `tar@7.5.22` | BlueOak-1.0.0 | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/tar/7.5.22) |
 | `terser-webpack-plugin@5.3.10` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/terser-webpack-plugin/5.3.10) |
 | `terser-webpack-plugin@5.3.16` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/terser-webpack-plugin/5.3.16) |
-| `terser@5.24.0` | BSD-2-Clause | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/terser/5.24.0) |
-| `terser@5.31.0` | BSD-2-Clause | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/terser/5.31.0) |
-| `terser@5.46.0` | BSD-2-Clause | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/terser/5.46.0) |
+| `terser@5.51.4` | BSD-2-Clause | transitive dependency |
 | `test-exclude@6.0.0` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/test-exclude/6.0.0) |
 | `text-decoder@1.2.3` | Apache-2.0 | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/text-decoder/1.2.3) |
 | `text-table@0.2.0` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/text-table/0.2.0) |
