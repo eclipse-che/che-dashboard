@@ -54,9 +54,11 @@ jest.mock('@/services/backend-client/devWorkspaceApi', () => ({
 
 const mockSanitizeStaleAiTools = jest.fn().mockReturnValue(null);
 const mockUpdateOutdatedAiTools = jest.fn().mockReturnValue(null);
+const mockRefreshAiToolCommands = jest.fn().mockReturnValue(null);
 jest.mock('@/services/helpers/aiTools', () => ({
   sanitizeStaleAiTools: (...args: unknown[]) => mockSanitizeStaleAiTools(...args),
   updateOutdatedAiTools: (...args: unknown[]) => mockUpdateOutdatedAiTools(...args),
+  refreshAiToolCommands: (...args: unknown[]) => mockRefreshAiToolCommands(...args),
 }));
 
 const mockNamespace = 'test-namespace';
@@ -302,6 +304,29 @@ describe('devWorkspaces, actions', () => {
           path: '/metadata/annotations',
           value: patchedWorkspace.metadata.annotations,
         },
+      ]);
+    });
+
+    it('should patch refreshed AI tool commands when nothing else changed', async () => {
+      // sanitize and update both return null (image unchanged), so only the
+      // command refresh has anything to contribute — it must still be PATCHed.
+      const refreshedWorkspace = {
+        ...mockWorkspace,
+        metadata: { ...mockWorkspace.metadata, annotations: undefined },
+        spec: {
+          ...mockWorkspace.spec,
+          template: {
+            commands: [{ id: 'symlink-gemini-cli', exec: { commandLine: 'refreshed' } }],
+          },
+        },
+      };
+      mockRefreshAiToolCommands.mockReturnValueOnce(refreshedWorkspace);
+      mockPatchWorkspace.mockResolvedValueOnce({ devWorkspace: mockWorkspace });
+
+      await store.dispatch(startWorkspace(mockWorkspace));
+
+      expect(mockPatchWorkspace).toHaveBeenCalledWith(mockNamespace, mockName, [
+        { op: 'replace', path: '/spec/template', value: refreshedWorkspace.spec.template },
       ]);
     });
 

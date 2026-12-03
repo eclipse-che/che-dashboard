@@ -515,6 +515,85 @@ function isRecognizedToolImage(
 }
 
 /**
+ * Rewrites persisted postStart commands that no longer match what the current
+ * dashboard generates for the same tool.
+ *
+ * `updateOutdatedAiTools` only reacts to an injector image change, so a workspace
+ * whose image is still current keeps whatever command line was generated when the
+ * tool was first added. That is how a workspace created before the bundled-node fix
+ * keeps re-creating `/injected-tools/bin/node` on every start.
+ *
+ * Only commands belonging to a recognized, exactly-matching tool are touched —
+ * user devfile commands and custom injector images are left alone.
+ *
+ * Returns null if every command is already current.
+ */
+export function refreshAiToolCommands(
+  devWorkspace: devfileApi.DevWorkspace,
+  allTools: api.AiToolDefinition[],
+): devfileApi.DevWorkspace | null {
+  const template = devWorkspace.spec.template;
+  const components = (template.components ?? []) as Array<{
+    name?: string;
+    attributes?: Record<string, unknown>;
+    container?: { image?: string };
+  }>;
+  const commands = (template.commands ?? []) as Array<{
+    id?: string;
+    exec?: { commandLine?: string };
+  }>;
+
+  // slug -> expected command line, for every injector whose image matches a tool exactly.
+  const expected = new Map<string, string>();
+  for (const comp of components) {
+    if (!isAdminManageable(comp) || !comp.container?.image) {
+      continue;
+    }
+    const tool = allTools.find(t => t.injectorImage === comp.container!.image);
+    if (!tool) {
+      // Unrecognized or outdated — sanitizeStaleAiTools / updateOutdatedAiTools own these.
+      continue;
+    }
+    expected.set(getToolSlug(tool), buildPostStartCommandLine(tool));
+  }
+
+  if (expected.size === 0) {
+    return null;
+  }
+
+  const outdated = commands.filter(cmd => {
+    const match = cmd.id?.match(/^symlink-(.+)$/);
+    if (!match || cmd.exec?.commandLine === undefined) {
+      return false;
+    }
+    const want = expected.get(match[1]);
+    return want !== undefined && want !== cmd.exec.commandLine;
+  });
+
+  if (outdated.length === 0) {
+    return null;
+  }
+
+  const cloned: devfileApi.DevWorkspace = JSON.parse(JSON.stringify(devWorkspace));
+  const clonedCommands = (cloned.spec.template.commands ?? []) as Array<{
+    id?: string;
+    exec?: { commandLine?: string };
+  }>;
+  for (const cmd of clonedCommands) {
+    const match = cmd.id?.match(/^symlink-(.+)$/);
+    if (!match || !cmd.exec) {
+      continue;
+    }
+    const want = expected.get(match[1]);
+    if (want !== undefined) {
+      cmd.exec.commandLine = want;
+    }
+  }
+
+  return cloned;
+}
+
+/**
  * Removes all admin-manageable AI tool components whose injector image is
  * no longer recognized (not in `allTools`), along with their commands and events.
  * Also removes orphaned tool commands (install/symlink/run/cleanup) whose

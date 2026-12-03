@@ -22,6 +22,7 @@ import {
   getInjectedAiToolNames,
   getInjectedAiToolVersions,
   PENDING_CLEANUP_ANNOTATION,
+  refreshAiToolCommands,
   removeAiToolFromWorkspace,
   sanitizeStaleAiTools,
   stripImageTag,
@@ -1493,6 +1494,119 @@ describe('aiTools', () => {
         c => c.name === 'claude-code-injector',
       ) as { container?: { image?: string } } | undefined;
       expect(injector!.container!.image).toBe('quay.io/example/claude-code:3.21');
+    });
+  });
+
+  describe('refreshAiToolCommands', () => {
+    // A workspace created before the node-symlink fix: the injector image is current,
+    // so updateOutdatedAiTools leaves it alone, but the persisted postStart command
+    // still recreates /injected-tools/bin/node on every start.
+    const PRE_FIX_COMMAND_LINE =
+      'mkdir -p /injected-tools/bin && ln -sf /injected-tools/gemini-cli/bin/gemini /injected-tools/bin/gemini && ' +
+      'test -f /injected-tools/gemini-cli/bin/node && ln -sf /injected-tools/gemini-cli/bin/node /injected-tools/bin/node; true && ' +
+      'for rc in "$HOME/.bashrc" "$HOME/.profile"; do grep -q injected-tools "$rc" 2>/dev/null || ' +
+      'echo \'export PATH="/injected-tools/bin:$PATH"\' >> "$rc" 2>/dev/null; done; true';
+
+    function buildPreFixWorkspace() {
+      return buildWorkspaceWithComponents(
+        [
+          { name: 'editor', container: { image: 'che-code:latest' } },
+          {
+            name: 'gemini-cli-injector',
+            attributes: { [ADMIN_MANAGEABLE_ATTRIBUTE]: true },
+            container: { image: GEMINI_TOOL.injectorImage },
+          },
+          {
+            name: 'injected-tools',
+            attributes: { [ADMIN_MANAGEABLE_ATTRIBUTE]: true },
+            volume: { size: '512Mi' },
+          },
+        ],
+        [
+          { id: 'install-gemini-cli', apply: { component: 'gemini-cli-injector' } },
+          {
+            id: 'symlink-gemini-cli',
+            exec: { component: 'editor', commandLine: PRE_FIX_COMMAND_LINE },
+          },
+        ],
+        { preStart: ['install-gemini-cli'], postStart: ['symlink-gemini-cli'] },
+      );
+    }
+
+    it('should rewrite a persisted pre-fix command that still symlinks node', () => {
+      const workspace = buildPreFixWorkspace();
+
+      // Precondition: the other start-time passes leave this workspace untouched.
+      expect(updateOutdatedAiTools(workspace.ref, ALL_TOOLS)).toBeNull();
+
+      const result = refreshAiToolCommands(workspace.ref, ALL_TOOLS);
+      expect(result).not.toBeNull();
+
+      const cmd = result!.spec.template.commands?.find(
+        (c: { id?: string }) => c.id === 'symlink-gemini-cli',
+      ) as { exec?: { commandLine?: string } } | undefined;
+      expect(cmd?.exec?.commandLine).not.toMatch(/ln -sf \S+ \/injected-tools\/bin\/node/);
+      expect(cmd?.exec?.commandLine).toContain(
+        'test -L /injected-tools/bin/node && rm -f /injected-tools/bin/node',
+      );
+    });
+
+    it('should return null when the persisted command is already current', () => {
+      const workspace = buildWorkspaceWithComponents([
+        { name: 'editor', container: { image: 'che-code:latest' } },
+      ]);
+      const patched = addAiToolToWorkspace(workspace, 'google/gemini', ALL_TOOLS);
+
+      expect(refreshAiToolCommands(patched, ALL_TOOLS)).toBeNull();
+    });
+
+    it('should not touch commands of unrecognized injectors', () => {
+      const workspace = buildWorkspaceWithComponents(
+        [
+          { name: 'editor', container: { image: 'che-code:latest' } },
+          {
+            name: 'gemini-cli-injector',
+            attributes: { [ADMIN_MANAGEABLE_ATTRIBUTE]: true },
+            container: { image: 'quay.io/someone-else/gemini-cli:custom' },
+          },
+        ],
+        [
+          {
+            id: 'symlink-gemini-cli',
+            exec: { component: 'editor', commandLine: PRE_FIX_COMMAND_LINE },
+          },
+        ],
+        { postStart: ['symlink-gemini-cli'] },
+      );
+
+      expect(refreshAiToolCommands(workspace.ref, ALL_TOOLS)).toBeNull();
+    });
+
+    it('should leave user devfile commands alone', () => {
+      const workspace = buildWorkspaceWithComponents(
+        [
+          { name: 'editor', container: { image: 'che-code:latest' } },
+          {
+            name: 'gemini-cli-injector',
+            attributes: { [ADMIN_MANAGEABLE_ATTRIBUTE]: true },
+            container: { image: GEMINI_TOOL.injectorImage },
+          },
+        ],
+        [
+          {
+            id: 'symlink-gemini-cli',
+            exec: { component: 'editor', commandLine: PRE_FIX_COMMAND_LINE },
+          },
+          { id: 'build', exec: { component: 'editor', commandLine: 'make build' } },
+        ],
+        { postStart: ['symlink-gemini-cli'] },
+      );
+
+      const result = refreshAiToolCommands(workspace.ref, ALL_TOOLS);
+      const build = result!.spec.template.commands?.find(
+        (c: { id?: string }) => c.id === 'build',
+      ) as { exec?: { commandLine?: string } } | undefined;
+      expect(build?.exec?.commandLine).toBe('make build');
     });
   });
 });

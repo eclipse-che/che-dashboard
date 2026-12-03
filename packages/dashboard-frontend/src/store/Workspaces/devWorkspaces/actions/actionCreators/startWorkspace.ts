@@ -15,7 +15,11 @@ import common from '@eclipse-che/common';
 import * as DwApi from '@/services/backend-client/devWorkspaceApi';
 import devfileApi from '@/services/devfileApi';
 import { DEVWORKSPACE_CHE_EDITOR } from '@/services/devfileApi/devWorkspace/metadata';
-import { sanitizeStaleAiTools, updateOutdatedAiTools } from '@/services/helpers/aiTools';
+import {
+  refreshAiToolCommands,
+  sanitizeStaleAiTools,
+  updateOutdatedAiTools,
+} from '@/services/helpers/aiTools';
 import { isOAuthResponse, OAuthService } from '@/services/oauth';
 import { AppThunk } from '@/store';
 import { selectAiTools } from '@/store/AiConfig/selectors';
@@ -95,7 +99,11 @@ export const startWorkspace =
       const aiPatched = sanitizeStaleAiTools(workspace, aiTools);
       const updateSource = aiPatched ?? workspace;
       const aiUpdated = updateOutdatedAiTools(updateSource, aiTools);
-      const aiResult = aiUpdated ?? aiPatched;
+      // Tools whose image is unchanged are skipped above, so bring their persisted
+      // postStart commands up to date with what the dashboard generates today.
+      const refreshSource = aiUpdated ?? aiPatched ?? workspace;
+      const aiRefreshed = refreshAiToolCommands(refreshSource, aiTools);
+      const aiResult = aiRefreshed ?? aiUpdated ?? aiPatched;
       if (aiResult) {
         const patchOps: { op: string; path: string; value: unknown }[] = [
           { op: 'replace', path: '/spec/template', value: aiResult.spec.template },
