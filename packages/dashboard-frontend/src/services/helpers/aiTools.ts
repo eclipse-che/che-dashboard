@@ -186,7 +186,11 @@ function buildPostStartCommandLine(tool: api.AiToolDefinition): string {
     // Bundled dependencies (e.g. node) remain internal to the tool and must not be exposed in PATH
     const bundleDir = `/injected-tools/${slug}/bin`;
     const symlinkTarget = `${bundleDir}/${binary}`;
-    mainCmd = `mkdir -p /injected-tools/bin && ln -sf ${symlinkTarget} /injected-tools/bin/${binary} && ${pathSetup}`;
+    // /injected-tools is a persistent volume, so a workspace created before this fix still
+    // carries the old `node` symlink. Drop it on start, otherwise it keeps shadowing the
+    // workspace runtime forever. Only symlinks are removed — never a real binary.
+    const staleNodeCleanup = `{ test -L /injected-tools/bin/node && rm -f /injected-tools/bin/node; true; }`;
+    mainCmd = `mkdir -p /injected-tools/bin && ${staleNodeCleanup} && ln -sf ${symlinkTarget} /injected-tools/bin/${binary} && ${pathSetup}`;
   }
 
   // SECURITY NOTE: setupCommand is sourced from an admin-managed ConfigMap.
@@ -211,8 +215,11 @@ function buildCleanupCommandLine(tool: api.AiToolDefinition): string {
   parts.push(`rm -f /injected-tools/bin/${binary}-bin`);
   if (pattern === 'bundle') {
     parts.push(`rm -rf /injected-tools/${slug}`);
+    // Current builds never symlink bundled dependencies, but a workspace created before
+    // that change still has `node` on the persistent volume. Removing the bundle dir would
+    // otherwise leave it dangling in PATH. Guarded so the chain cannot fail.
+    parts.push(`{ test -L /injected-tools/bin/node && rm -f /injected-tools/bin/node; true; }`);
   }
-  // Note: bundled dependencies (e.g. /injected-tools/bin/node) are NOT symlinked, so no cleanup needed
   // Run in background so it never blocks workspace startup
   return `nohup sh -c '${parts.join(' && ')}' >/dev/null 2>&1 &`;
 }

@@ -559,6 +559,59 @@ describe('aiTools', () => {
       );
     });
 
+    it('should not symlink the bundled node binary into /injected-tools/bin', () => {
+      const workspace = buildWorkspaceWithComponents([
+        { name: 'editor', container: { image: 'che-code:latest' } },
+      ]);
+
+      const patched = addAiToolToWorkspace(workspace, 'google/gemini', ALL_TOOLS);
+      const symlinkCmd = patched.spec.template.commands?.find(
+        (c: { id?: string }) => c.id === 'symlink-gemini-cli',
+      ) as { exec?: { commandLine?: string } } | undefined;
+      expect(symlinkCmd?.exec?.commandLine).not.toMatch(/ln -sf \S+ \/injected-tools\/bin\/node/);
+    });
+
+    it('should drop a stale node symlink left by a pre-fix workspace on start', () => {
+      const workspace = buildWorkspaceWithComponents([
+        { name: 'editor', container: { image: 'che-code:latest' } },
+      ]);
+
+      const patched = addAiToolToWorkspace(workspace, 'google/gemini', ALL_TOOLS);
+      const symlinkCmd = patched.spec.template.commands?.find(
+        (c: { id?: string }) => c.id === 'symlink-gemini-cli',
+      ) as { exec?: { commandLine?: string } } | undefined;
+      expect(symlinkCmd?.exec?.commandLine).toContain(
+        'test -L /injected-tools/bin/node && rm -f /injected-tools/bin/node',
+      );
+    });
+
+    it('should drop a stale node symlink when a bundle tool is removed', () => {
+      const workspace = buildWorkspaceWithComponents([
+        { name: 'editor', container: { image: 'che-code:latest' } },
+      ]);
+
+      const patched = addAiToolToWorkspace(workspace, 'google/gemini', ALL_TOOLS);
+      const removed = removeAiToolFromWorkspace(patched, 'google/gemini', ALL_TOOLS);
+      const cleanupCmd = removed?.spec.template.commands?.find(
+        (c: { id?: string }) => c.id === 'cleanup-gemini-cli',
+      ) as { exec?: { commandLine?: string } } | undefined;
+      expect(cleanupCmd?.exec?.commandLine).toContain(
+        'test -L /injected-tools/bin/node && rm -f /injected-tools/bin/node',
+      );
+    });
+
+    it('should not touch /injected-tools/bin/node for init-pattern tools', () => {
+      const workspace = buildWorkspaceWithComponents([
+        { name: 'editor', container: { image: 'che-code:latest' } },
+      ]);
+
+      const patched = addAiToolToWorkspace(workspace, 'anthropic/claude', ALL_TOOLS);
+      const symlinkCmd = patched.spec.template.commands?.find(
+        (c: { id?: string }) => c.id === 'symlink-claude-code',
+      ) as { exec?: { commandLine?: string } } | undefined;
+      expect(symlinkCmd?.exec?.commandLine).not.toContain('/injected-tools/bin/node');
+    });
+
     it('should prepend setupCommand when tool has setupCommand defined', () => {
       const toolWithSetup: api.AiToolDefinition = {
         ...CLAUDE_TOOL,
