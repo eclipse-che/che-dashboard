@@ -85,7 +85,7 @@
     "serialize-javascript": "^6.0.2",
     "sha.js": "^2.4.12",
     "ip-address": "10.4.0",
-    "ws": "8.21.0",
+    "ws": "8.23.1",
     "tar": "7.5.22",
     "flatted": "^3.4.0",
     "handlebars": "^4.7.10",

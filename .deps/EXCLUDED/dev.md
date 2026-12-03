@@ -17,3 +17,4 @@ This file contains a manual contribution to .deps/dev.md and it's needed because
 | `qs@6.16.1` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/qs/6.16.1) |
 | `@fastify/reply-from@12.9.2` | transitive dependency |
 | `fast-content-type-parse@4.0.1` | transitive dependency |
+| `ws@8.23.1` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/ws/8.23.1) |

@@ -1270,7 +1270,7 @@
 | `write-file-atomic@2.4.3` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/write-file-atomic/2.4.3) |
 | `write-file-atomic@5.0.1` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/write-file-atomic/5.0.1) |
 | `write-json-file@2.3.0` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/write-json-file/2.3.0) |
-| `ws@8.21.0` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/ws/8.21.0) |
+| `ws@8.23.1` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/ws/8.23.1) |
 | `wsl-utils@1.0.1` | MIT | transitive dependency |
 | `xml-name-validator@4.0.0` | Apache-2.0 | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/xml-name-validator/4.0.0) |
 | `xmlchars@2.2.0` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/xmlchars/2.2.0) |
