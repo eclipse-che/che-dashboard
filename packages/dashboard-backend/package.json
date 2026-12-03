@@ -30,7 +30,7 @@
     "@eclipse-che/che-devworkspace-generator": "7.125.0",
     "@fastify/cors": "^11.2.0",
     "@fastify/error": "^4.2.0",
-    "@fastify/http-proxy": "^11.6.6",
+    "@fastify/http-proxy": "^11.6.10",
     "@fastify/oauth2": "^8.2.0",
     "@fastify/rate-limit": "^10.3.0",
     "@fastify/static": "^10.1.2",
@@ -51,7 +51,7 @@
     "pino-pretty": "^10.2.0",
     "querystring": "^0.2.1",
     "reflect-metadata": "^0.1.14",
-    "ws": "^8.21.0"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@types/args": "^5.0.0",
