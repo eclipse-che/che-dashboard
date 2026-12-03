@@ -4,7 +4,7 @@ This file lists dependencies that do not need CQs or auto-detection does not wor
 | --- | --- |
 | `any-signal@4.2.0` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/any-signal/4.2.0) |
 | `cronstrue@3.13.0` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/cronstrue/3.13.0) |
-| `@fastify/http-proxy@11.6.6` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@fastify/http-proxy/11.6.6) |
+| `@fastify/http-proxy@11.6.10` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@fastify/http-proxy/11.6.10) |
 | `@fastify/static@10.1.3` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@fastify/static/10.1.3) |
 | `@fastify/proxy-addr@5.1.2` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@fastify/proxy-addr/5.1.2) |
 | `fastify@5.12.8` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/fastify/5.12.8) |
