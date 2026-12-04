@@ -108,7 +108,6 @@
 | `@humanwhocodes/module-importer@1.0.1` | Apache-2.0 | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@humanwhocodes/module-importer/1.0.1) |
 | `@humanwhocodes/object-schema@2.0.3` | BSD-3-Clause | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@humanwhocodes/object-schema/2.0.3) |
 | `@isaacs/cliui@8.0.2` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@isaacs/cliui/8.0.2) |
-| `@isaacs/fs-minipass@4.0.1` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@isaacs/fs-minipass/4.0.1) |
 | `@istanbuljs/load-nyc-config@1.1.0` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@istanbuljs/load-nyc-config/1.1.0) |
 | `@istanbuljs/schema@0.1.3` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@istanbuljs/schema/0.1.3) |
 | `@jest/console@30.2.0` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@jest/console/30.2.0) |
@@ -404,7 +403,6 @@
 | `chalk@5.6.2` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/chalk/5.6.2) |
 | `char-regex@1.0.2` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/char-regex/1.0.2) |
 | `chokidar@3.5.3` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/chokidar/3.5.3) |
-| `chownr@3.0.0` | BlueOak-1.0.0 | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/chownr/3.0.0) |
 | `chrome-trace-event@1.0.3` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/chrome-trace-event/1.0.3) |
 | `ci-info@3.9.0` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/ci-info/3.9.0) |
 | `ci-info@4.3.1` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/ci-info/4.3.1) |
@@ -897,9 +895,7 @@
 | `minipass@3.3.6` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/minipass/3.3.6) |
 | `minipass@7.0.4` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/minipass/7.0.4) |
 | `minipass@7.1.2` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/minipass/7.1.2) |
-| `minipass@7.1.3` | BlueOak-1.0.0 | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/minipass/7.1.3) |
 | `minizlib@2.1.2` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/minizlib/2.1.2) |
-| `minizlib@3.1.0` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/minizlib/3.1.0) |
 | `mkdirp@0.5.6` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/mkdirp/0.5.6) |
 | `mock-socket@9.3.1` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/mock-socket/9.3.1) |
 | `mrmime@1.0.1` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/mrmime/1.0.1) |
@@ -1177,7 +1173,7 @@
 | `tapable@2.3.0` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/tapable/2.3.0) |
 | `tar-fs@3.1.1` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/tar-fs/3.1.1) |
 | `tar-stream@3.1.7` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/tar-stream/3.1.7) |
-| `tar@7.5.22` | BlueOak-1.0.0 | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/tar/7.5.22) |
+| `tar@8.1.2` | BlueOak-1.0.0 | transitive dependency |
 | `terser-webpack-plugin@5.3.10` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/terser-webpack-plugin/5.3.10) |
 | `terser-webpack-plugin@5.3.16` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/terser-webpack-plugin/5.3.16) |
 | `terser@5.24.0` | BSD-2-Clause | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/terser/5.24.0) |
@@ -1277,7 +1273,6 @@
 | `y18n@5.0.8` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/y18n/5.0.8) |
 | `yallist@3.1.1` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/yallist/3.1.1) |
 | `yallist@4.0.0` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/yallist/4.0.0) |
-| `yallist@5.0.0` | BlueOak-1.0.0 | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/yallist/5.0.0) |
 | `yaml@2.8.3` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/yaml/2.8.3) |
 | `yargs-parser@21.1.1` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/yargs-parser/21.1.1) |
 | `yargs-parser@22.0.0` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/yargs-parser/22.0.0) |
