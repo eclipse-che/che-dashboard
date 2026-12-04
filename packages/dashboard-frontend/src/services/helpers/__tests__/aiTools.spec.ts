@@ -18,6 +18,7 @@ import devfileApi from '@/services/devfileApi';
 import {
   addAiToolToWorkspace,
   ADMIN_MANAGEABLE_ATTRIBUTE,
+  DEVFILE_AUTHORED_PATH_ATTRIBUTE,
   getInjectedAiToolIds,
   getInjectedAiToolInfo,
   getInjectedAiToolNames,
@@ -1052,6 +1053,45 @@ describe('aiTools', () => {
       expect(editorComp?.container?.env?.find(e => e.name === 'PATH')).toBeUndefined();
     });
 
+    it('should keep a devfile-authored PATH when removing the last tool', () => {
+      // Same value as the test above, but the devfile declared it — stripping our prefix
+      // leaves the author's own value, which must survive.
+      const workspace = buildWorkspaceWithComponents([
+        {
+          name: 'editor',
+          attributes: { [DEVFILE_AUTHORED_PATH_ATTRIBUTE]: true },
+          container: {
+            image: 'che-code:latest',
+            volumeMounts: [{ name: 'injected-tools', path: '/injected-tools' }],
+            env: [
+              {
+                name: 'PATH',
+                value:
+                  '/injected-tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+              },
+            ],
+          },
+        },
+        {
+          name: 'old-tool-injector',
+          attributes: { [ADMIN_MANAGEABLE_ATTRIBUTE]: true },
+          container: { image: 'quay.io/example/removed-tool:v1' },
+        },
+      ]);
+
+      const result = sanitizeStaleAiTools(workspace.ref, ALL_TOOLS);
+      const editorComp = result!.spec.template.components?.find(c => c.name === 'editor') as {
+        attributes?: Record<string, unknown>;
+        container?: { env?: Array<{ name: string; value: string }> };
+      };
+
+      expect(editorComp.container?.env).toEqual([
+        { name: 'PATH', value: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' },
+      ]);
+      // The dashboard no longer manages this PATH, so the marker goes with the tool.
+      expect(editorComp.attributes?.[DEVFILE_AUTHORED_PATH_ATTRIBUTE]).toBeUndefined();
+    });
+
     it('should preserve volume when a recognized tool still exists', () => {
       const workspace = buildWorkspaceWithComponents([
         { name: 'editor', container: { image: 'che-code:latest' } },
@@ -1688,6 +1728,8 @@ describe('aiTools', () => {
   });
 
   describe('removeGeneratedPathEnv', () => {
+    const DEFAULT_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+    type EnvVar = { name: string; value: string };
     type EnvComponent = {
       container?: {
         volumeMounts?: Array<{ name: string; path: string }>;
@@ -1764,6 +1806,39 @@ describe('aiTools', () => {
           value: [{ name: 'HOST_USERS', value: 'true' }],
         },
       ]);
+    });
+
+    it('should keep an authored PATH that equals the generated value', () => {
+      // A devfile declaring the bare default becomes LEGACY_GENERATED_PATH_VALUE once
+      // addAiToolToWorkspace prepends /injected-tools/bin, so the value alone proves nothing.
+      const workspace = buildWorkspaceWithComponents([
+        {
+          name: 'editor',
+          container: {
+            image: 'che-code:latest',
+            env: [{ name: 'PATH', value: DEFAULT_PATH }],
+          },
+        },
+      ]);
+
+      const patched = addAiToolToWorkspace(workspace, 'anthropic/claude', ALL_TOOLS);
+      const editor = patched.spec.template.components?.find(
+        (c: { name?: string }) => c.name === 'editor',
+      ) as { attributes?: Record<string, unknown>; container?: { env?: EnvVar[] } };
+
+      // Precondition: addAiToolToWorkspace really does produce the ambiguous value.
+      expect(editor.container?.env).toEqual([{ name: 'PATH', value: LEGACY_GENERATED_PATH_VALUE }]);
+      expect(editor.attributes?.[DEVFILE_AUTHORED_PATH_ATTRIBUTE]).toBe(true);
+
+      expect(removeGeneratedPathEnv(patched)).toBeNull();
+    });
+
+    it('should still migrate an unmarked container carrying the same value', () => {
+      // Workspaces that got an AI tool before the marker existed have no attribute, so the
+      // generated value is treated as generated — the case the migration exists for.
+      const workspace = buildEditor([{ name: 'PATH', value: LEGACY_GENERATED_PATH_VALUE }]);
+
+      expect(removeGeneratedPathEnv(workspace.ref)).not.toBeNull();
     });
 
     it('should migrate a spec built the way the pre-fix dashboard built it', () => {

@@ -46,6 +46,17 @@ export const PENDING_CLEANUP_ANNOTATION = 'che.eclipse.org/pending-ai-cleanup';
 export const LEGACY_GENERATED_PATH_VALUE =
   '/injected-tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
+/**
+ * Marks a container whose PATH env var came from the devfile, with `/injected-tools/bin`
+ * merely prepended to it.
+ *
+ * Needed because the two origins can produce byte-identical values: a devfile declaring the
+ * bare default `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` becomes
+ * `LEGACY_GENERATED_PATH_VALUE` once `/injected-tools/bin` is prepended. `removeGeneratedPathEnv`
+ * skips any container carrying this attribute so it never deletes an authored PATH.
+ */
+export const DEVFILE_AUTHORED_PATH_ATTRIBUTE = 'che.eclipse.org/devfile-authored-path';
+
 /** The same value with the injected-tools entry stripped — i.e. a bare default PATH. */
 const DEFAULT_PATH_WITHOUT_INJECTED_TOOLS = LEGACY_GENERATED_PATH_VALUE.replace(
   '/injected-tools/bin:',
@@ -368,6 +379,7 @@ export function addAiToolToWorkspace(
     const editorComp = template.components.find(c => c.name === editorName) as
       | {
           name: string;
+          attributes?: Record<string, unknown>;
           container?: {
             volumeMounts?: Array<{ name: string; path: string }>;
             env?: Array<{ name: string; value: string }>;
@@ -391,8 +403,19 @@ export function addAiToolToWorkspace(
       // command, which appends `export PATH="/injected-tools/bin:$PATH"` to the shell rc
       // files. That form is additive, and it is how the image itself exposes nvm's node.
       const pathEntry = editorComp.container.env?.find(e => e.name === 'PATH');
-      if (pathEntry && !pathEntry.value.includes('/injected-tools/bin')) {
-        pathEntry.value = `/injected-tools/bin:${pathEntry.value}`;
+      if (pathEntry) {
+        // Mark the PATH as the devfile author's. Prepending to a devfile PATH of
+        // `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` yields exactly the
+        // value older dashboards synthesised, so without this marker removeGeneratedPathEnv
+        // could not tell an authored PATH from a generated one and would delete it.
+        editorComp.attributes = {
+          ...editorComp.attributes,
+          [DEVFILE_AUTHORED_PATH_ATTRIBUTE]: true,
+        };
+
+        if (!pathEntry.value.includes('/injected-tools/bin')) {
+          pathEntry.value = `/injected-tools/bin:${pathEntry.value}`;
+        }
       }
     }
   }
@@ -644,7 +667,15 @@ export function refreshAiToolCommands(
  *
  * Only an exact match of the generated value is removed, and only on a container that mounts
  * the injected-tools volume — which in practice is the editor container plus the injectors,
- * and the injectors never carry a PATH. A PATH the devfile author wrote is never touched.
+ * and the injectors never carry a PATH.
+ *
+ * A devfile that declares the bare default `/usr/local/sbin:...:/bin` produces exactly the
+ * generated value once `/injected-tools/bin` is prepended, so the value alone cannot prove
+ * provenance. `addAiToolToWorkspace` therefore tags such containers with
+ * `DEVFILE_AUTHORED_PATH_ATTRIBUTE` and this function skips them. Workspaces that were given
+ * an AI tool before that tag existed carry no marker, so an authored PATH that happens to be
+ * byte-identical to the generated one is still treated as generated — unavoidable for those,
+ * and the generated case is the one that needs fixing.
  *
  * Returns null if there is nothing to migrate.
  */
@@ -652,6 +683,7 @@ export function removeGeneratedPathEnv(
   devWorkspace: devfileApi.DevWorkspace,
 ): AiToolSpecChange | null {
   type ContainerComponent = {
+    attributes?: Record<string, unknown>;
     container?: {
       volumeMounts?: Array<{ name: string; path: string }>;
       env?: Array<{ name: string; value: string }>;
@@ -663,6 +695,11 @@ export function removeGeneratedPathEnv(
   // Index into template.components -> the env list it should keep.
   const stale: Array<{ index: number; env: Array<{ name: string; value: string }> }> = [];
   components.forEach((comp, index) => {
+    if (comp.attributes?.[DEVFILE_AUTHORED_PATH_ATTRIBUTE] === true) {
+      // The devfile declared this PATH; we only prepended to it.
+      return;
+    }
+
     const container = comp.container;
     if (!container?.volumeMounts?.some(vm => vm.name === 'injected-tools')) {
       return;
@@ -884,6 +921,7 @@ export function sanitizeStaleAiTools(
     // Remove injected-tools volume mounts and PATH env vars from editor containers
     for (const comp of clonedTemplate.components as unknown as Array<{
       name?: string;
+      attributes?: Record<string, unknown>;
       container?: {
         volumeMounts?: Array<{ name: string; path: string }>;
         env?: Array<{ name: string; value: string }>;
@@ -897,15 +935,22 @@ export function sanitizeStaleAiTools(
           vm => vm.name !== 'injected-tools',
         );
       }
+      const authoredPath = comp.attributes?.[DEVFILE_AUTHORED_PATH_ATTRIBUTE] === true;
       if (comp.container.env) {
         const pathEntry = comp.container.env.find(e => e.name === 'PATH');
         if (pathEntry?.value.includes('/injected-tools/bin:')) {
           pathEntry.value = pathEntry.value.replace('/injected-tools/bin:', '');
-          // If PATH is now just the default, remove the override entirely
-          if (pathEntry.value === DEFAULT_PATH_WITHOUT_INJECTED_TOOLS) {
+          // What is left being the bare default means the dashboard synthesised the whole
+          // value, so drop it and let the image PATH apply again. A PATH the devfile declared
+          // is kept even when it happens to equal that same default.
+          if (pathEntry.value === DEFAULT_PATH_WITHOUT_INJECTED_TOOLS && !authoredPath) {
             comp.container.env = comp.container.env.filter(e => e.name !== 'PATH');
           }
         }
+      }
+      // The dashboard no longer manages this container's PATH.
+      if (authoredPath) {
+        delete comp.attributes![DEVFILE_AUTHORED_PATH_ATTRIBUTE];
       }
     }
   }
