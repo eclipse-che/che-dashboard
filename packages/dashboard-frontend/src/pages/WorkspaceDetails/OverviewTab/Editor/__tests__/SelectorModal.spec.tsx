@@ -209,6 +209,27 @@ describe('EditorSelectorModal', () => {
     expect(screen.getByRole('button', { name: /Save/i })).toBeDisabled();
   });
 
+  it('falls back to an offered version when the current one is filtered out', async () => {
+    // the group keeps only `latest`, while the workspace runs the filtered out `next`
+    renderComponent(true, 'che-incubator/che-code/next', [editors[0], editors[2]]);
+
+    expect(screen.getByRole('radio', { name: 'VS Code - Open Source latest' })).toBeChecked();
+    expect(screen.queryByText('next')).not.toBeInTheDocument();
+
+    // the fallback differs from the current editor, so it can be saved right away
+    const saveButton = screen.getByRole('button', { name: /Save/i });
+    expect(saveButton).not.toBeDisabled();
+    await userEvent.click(saveButton);
+    expect(mockOnConfirm).toHaveBeenCalledWith('che-incubator/che-code/latest');
+  });
+
+  it('keeps the current version when the group still offers it', () => {
+    renderComponent(true, 'che-incubator/che-code/insiders');
+
+    expect(screen.getByRole('radio', { name: /VS Code - Open Source insiders/i })).toBeChecked();
+    expect(screen.getByRole('button', { name: /Save/i })).toBeDisabled();
+  });
+
   it('shows a custom label when currentEditorId does not match any known editor', () => {
     renderComponent(true, 'custom-publisher/my-editor/dev');
     expect(screen.getByText('custom-publisher/my-editor/dev')).toBeInTheDocument();

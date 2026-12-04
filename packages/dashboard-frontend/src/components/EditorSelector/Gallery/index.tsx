@@ -46,7 +46,10 @@ export class EditorGallery extends React.PureComponent<Props, State> {
   }
 
   public componentDidUpdate(prevProps: Readonly<Props>): void {
-    if (prevProps.selectedEditorId !== this.props.selectedEditorId) {
+    if (
+      prevProps.selectedEditorId !== this.props.selectedEditorId ||
+      prevProps.currentArchitecture !== this.props.currentArchitecture
+    ) {
       this.init();
     }
   }

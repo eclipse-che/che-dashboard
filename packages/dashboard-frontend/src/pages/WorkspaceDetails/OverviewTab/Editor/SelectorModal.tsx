@@ -69,7 +69,17 @@ function resolveInitialState(currentEditorId: string | undefined, groups: Editor
   const parts = currentEditorId.split('/');
   const version = parts[parts.length - 1];
   const key = parts.slice(0, -1).join('/');
-  versionsByGroup[key] = version;
+
+  // The visibility rules may have dropped the current version while keeping the rest of its
+  // group. Starting from a version the group no longer offers leaves the row showing that
+  // version with nothing to switch to, and Save disabled because nothing has changed. Start
+  // from an offered version instead, and keep the current one whenever it is still there.
+  const group = groups.find(g => g.key === key);
+  const fallbackVersion = group?.versions[0]?.version;
+  const offersCurrentVersion = group?.versions.some(v => v.version === version) === true;
+  versionsByGroup[key] =
+    offersCurrentVersion || fallbackVersion === undefined ? version : fallbackVersion;
+
   return { selectedGroupKey: key, versionsByGroup, openDropdownId: null, filterText: '' };
 }
 
