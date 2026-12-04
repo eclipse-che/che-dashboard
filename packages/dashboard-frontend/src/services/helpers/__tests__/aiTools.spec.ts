@@ -22,7 +22,7 @@ import {
   getInjectedAiToolInfo,
   getInjectedAiToolNames,
   getInjectedAiToolVersions,
-  LEGACY_GENERATED_PATH_ENV,
+  LEGACY_GENERATED_PATH_VALUE,
   PENDING_CLEANUP_ANNOTATION,
   refreshAiToolCommands,
   removeAiToolFromWorkspace,
@@ -1564,13 +1564,68 @@ describe('aiTools', () => {
       const result = refreshAiToolCommands(workspace.ref, ALL_TOOLS);
       expect(result).not.toBeNull();
 
-      const cmd = result!.spec.template.commands?.find(
+      const cmd = result!.workspace.spec.template.commands?.find(
         (c: { id?: string }) => c.id === 'symlink-gemini-cli',
       ) as { exec?: { commandLine?: string } } | undefined;
       expect(cmd?.exec?.commandLine).not.toMatch(/ln -sf \S+ \/injected-tools\/bin\/node/);
       expect(cmd?.exec?.commandLine).toContain(
         'test -L /injected-tools/bin/node && rm -f /injected-tools/bin/node',
       );
+    });
+
+    it('should report a targeted op for the rewritten command only', () => {
+      const workspace = buildPreFixWorkspace();
+
+      const result = refreshAiToolCommands(workspace.ref, ALL_TOOLS);
+
+      // symlink-gemini-cli is at index 1; install-gemini-cli must not be touched.
+      expect(result!.ops).toEqual([
+        {
+          op: 'replace',
+          path: '/spec/template/commands/1/exec/commandLine',
+          value: (
+            result!.workspace.spec.template.commands?.find(
+              (c: { id?: string }) => c.id === 'symlink-gemini-cli',
+            ) as { exec?: { commandLine?: string } }
+          ).exec!.commandLine,
+        },
+      ]);
+    });
+
+    it('should not rewrite when two tools share an injector image', () => {
+      // The registry ships OpenCode twice behind one image — `init` for amd64/arm64 and
+      // `bundle` for s390x/ppc64le. The backend separates them by architecture, but serves
+      // both when arch detection fails. getToolSlug comes from the image, so both claim the
+      // slug `opencode` and picking either could rewrite the command to the wrong pattern.
+      const OPENCODE_BUNDLE: api.AiToolDefinition = {
+        ...OPENCODE_TOOL,
+        name: 'OpenCode (headless)',
+        pattern: 'bundle',
+      };
+      const toolsWithBothVariants = [...ALL_TOOLS, OPENCODE_BUNDLE];
+
+      const workspace = buildWorkspaceWithComponents(
+        [
+          { name: 'editor', container: { image: 'che-code:latest' } },
+          {
+            name: 'opencode-injector',
+            attributes: { [ADMIN_MANAGEABLE_ATTRIBUTE]: true },
+            container: { image: OPENCODE_TOOL.injectorImage },
+          },
+        ],
+        [
+          {
+            id: 'symlink-opencode',
+            exec: { component: 'editor', commandLine: 'stale command line' },
+          },
+        ],
+        { postStart: ['symlink-opencode'] },
+      );
+
+      expect(refreshAiToolCommands(workspace.ref, toolsWithBothVariants)).toBeNull();
+
+      // With only one variant served (the normal, arch-filtered case) it still refreshes.
+      expect(refreshAiToolCommands(workspace.ref, ALL_TOOLS)).not.toBeNull();
     });
 
     it('should return null when the persisted command is already current', () => {
@@ -1625,7 +1680,7 @@ describe('aiTools', () => {
       );
 
       const result = refreshAiToolCommands(workspace.ref, ALL_TOOLS);
-      const build = result!.spec.template.commands?.find(
+      const build = result!.workspace.spec.template.commands?.find(
         (c: { id?: string }) => c.id === 'build',
       ) as { exec?: { commandLine?: string } } | undefined;
       expect(build?.exec?.commandLine).toBe('make build');
@@ -1660,30 +1715,90 @@ describe('aiTools', () => {
     }
 
     it('should drop the generated PATH env var', () => {
-      const workspace = buildEditor([{ name: 'PATH', value: LEGACY_GENERATED_PATH_ENV }]);
+      const workspace = buildEditor([{ name: 'PATH', value: LEGACY_GENERATED_PATH_VALUE }]);
 
       const result = removeGeneratedPathEnv(workspace.ref);
       expect(result).not.toBeNull();
-      expect(findEditor(result!)?.container?.env).toBeUndefined();
+      expect(findEditor(result!.workspace)?.container?.env).toBeUndefined();
     });
 
     it('should keep other env vars when dropping the generated PATH', () => {
       const workspace = buildEditor([
-        { name: 'PATH', value: LEGACY_GENERATED_PATH_ENV },
+        { name: 'PATH', value: LEGACY_GENERATED_PATH_VALUE },
         { name: 'HOST_USERS', value: 'true' },
       ]);
 
       const result = removeGeneratedPathEnv(workspace.ref);
-      expect(findEditor(result!)?.container?.env).toEqual([{ name: 'HOST_USERS', value: 'true' }]);
+      expect(findEditor(result!.workspace)?.container?.env).toEqual([
+        { name: 'HOST_USERS', value: 'true' },
+      ]);
     });
 
     it('should not mutate the input workspace', () => {
-      const workspace = buildEditor([{ name: 'PATH', value: LEGACY_GENERATED_PATH_ENV }]);
+      const workspace = buildEditor([{ name: 'PATH', value: LEGACY_GENERATED_PATH_VALUE }]);
 
       removeGeneratedPathEnv(workspace.ref);
       expect(findEditor(workspace.ref)?.container?.env).toEqual([
-        { name: 'PATH', value: LEGACY_GENERATED_PATH_ENV },
+        { name: 'PATH', value: LEGACY_GENERATED_PATH_VALUE },
       ]);
+    });
+
+    it('should report a remove op when PATH was the only env var', () => {
+      const workspace = buildEditor([{ name: 'PATH', value: LEGACY_GENERATED_PATH_VALUE }]);
+
+      expect(removeGeneratedPathEnv(workspace.ref)!.ops).toEqual([
+        { op: 'remove', path: '/spec/template/components/0/container/env' },
+      ]);
+    });
+
+    it('should report a replace op carrying the surviving env vars', () => {
+      const workspace = buildEditor([
+        { name: 'PATH', value: LEGACY_GENERATED_PATH_VALUE },
+        { name: 'HOST_USERS', value: 'true' },
+      ]);
+
+      expect(removeGeneratedPathEnv(workspace.ref)!.ops).toEqual([
+        {
+          op: 'replace',
+          path: '/spec/template/components/0/container/env',
+          value: [{ name: 'HOST_USERS', value: 'true' }],
+        },
+      ]);
+    });
+
+    it('should migrate a spec built the way the pre-fix dashboard built it', () => {
+      // What addAiToolToWorkspace produced before the fix: the injected-tools mount plus a
+      // synthesised PATH on the editor container. This is the shape that actually ships.
+      const workspace = buildWorkspaceWithComponents([
+        {
+          name: 'editor',
+          container: {
+            image: 'che-code:latest',
+            volumeMounts: [{ name: 'injected-tools', path: '/injected-tools' }],
+            env: [
+              { name: 'PATH', value: LEGACY_GENERATED_PATH_VALUE },
+              { name: 'HOST_USERS', value: 'true' },
+            ],
+          },
+        },
+        {
+          name: 'gemini-cli-injector',
+          attributes: { [ADMIN_MANAGEABLE_ATTRIBUTE]: true },
+          container: {
+            image: GEMINI_TOOL.injectorImage,
+            volumeMounts: [{ name: 'injected-tools', path: '/injected-tools' }],
+          },
+        },
+      ]);
+
+      const result = removeGeneratedPathEnv(workspace.ref);
+
+      expect(findEditor(result!.workspace)?.container?.env).toEqual([
+        { name: 'HOST_USERS', value: 'true' },
+      ]);
+      // Only the editor container is touched — the injector carries no PATH.
+      expect(result!.ops).toHaveLength(1);
+      expect(result!.ops[0].path).toBe('/spec/template/components/0/container/env');
     });
 
     it('should leave a user-authored PATH alone', () => {
@@ -1694,7 +1809,7 @@ describe('aiTools', () => {
     });
 
     it('should ignore containers that do not mount the injected-tools volume', () => {
-      const workspace = buildEditor([{ name: 'PATH', value: LEGACY_GENERATED_PATH_ENV }], false);
+      const workspace = buildEditor([{ name: 'PATH', value: LEGACY_GENERATED_PATH_VALUE }], false);
 
       expect(removeGeneratedPathEnv(workspace.ref)).toBeNull();
     });

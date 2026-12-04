@@ -10,7 +10,7 @@
  *   Red Hat, Inc. - initial API and implementation
  */
 
-import common from '@eclipse-che/common';
+import common, { api } from '@eclipse-che/common';
 
 import * as DwApi from '@/services/backend-client/devWorkspaceApi';
 import devfileApi from '@/services/devfileApi';
@@ -100,26 +100,37 @@ export const startWorkspace =
       const aiPatched = sanitizeStaleAiTools(workspace, aiTools);
       const updateSource = aiPatched ?? workspace;
       const aiUpdated = updateOutdatedAiTools(updateSource, aiTools);
-      // Tools whose image is unchanged are skipped above, so bring their persisted
-      // postStart commands up to date with what the dashboard generates today.
-      const refreshSource = aiUpdated ?? aiPatched ?? workspace;
-      const aiRefreshed = refreshAiToolCommands(refreshSource, aiTools);
-      // Older dashboards pinned a container-level PATH that hid the image's own PATH.
-      const pathSource = aiRefreshed ?? refreshSource;
-      const aiPathFixed = removeGeneratedPathEnv(pathSource);
-      const aiResult = aiPathFixed ?? aiRefreshed ?? aiUpdated ?? aiPatched;
+      // These two add, remove or re-image components, so the whole template has to go.
+      const aiStructural = aiUpdated ?? aiPatched;
+
+      // The migrations below only rewrite a command line or drop one env var, and they report
+      // the minimal ops to do it. Tools whose image is unchanged are skipped above, so this is
+      // where a workspace created before the node-symlink and PATH fixes picks them up.
+      const migrationSource = aiStructural ?? workspace;
+      const aiRefreshed = refreshAiToolCommands(migrationSource, aiTools);
+      const aiPathFixed = removeGeneratedPathEnv(aiRefreshed?.workspace ?? migrationSource);
+
+      const aiResult = aiPathFixed?.workspace ?? aiRefreshed?.workspace ?? aiStructural;
       if (aiResult) {
-        const patchOps: { op: string; path: string; value: unknown }[] = [
-          { op: 'replace', path: '/spec/template', value: aiResult.spec.template },
-        ];
-        // Persist annotation changes (e.g. clearing PENDING_CLEANUP_ANNOTATION)
-        if (aiResult.metadata?.annotations) {
-          patchOps.push({
-            op: 'replace',
-            path: '/metadata/annotations',
-            value: aiResult.metadata.annotations,
-          });
+        const patchOps: api.IPatch[] = [];
+        if (aiStructural) {
+          patchOps.push({ op: 'replace', path: '/spec/template', value: aiResult.spec.template });
+          // Persist annotation changes (e.g. clearing PENDING_CLEANUP_ANNOTATION)
+          if (aiResult.metadata?.annotations) {
+            patchOps.push({
+              op: 'replace',
+              path: '/metadata/annotations',
+              value: aiResult.metadata.annotations,
+            });
+          }
+        } else {
+          // Nothing structural changed, so patch only what the migrations touched. Replacing
+          // the whole template here would clobber a devfile edit made since we read it.
+          // Both op sets index into `workspace`: the refresh only rewrites existing command
+          // lines, so it cannot shift the component indices the PATH migration uses.
+          patchOps.push(...(aiRefreshed?.ops ?? []), ...(aiPathFixed?.ops ?? []));
         }
+
         const { devWorkspace } = await DwApi.patchWorkspace(
           workspace.metadata.namespace,
           workspace.metadata.name,

@@ -43,14 +43,28 @@ export const PENDING_CLEANUP_ANNOTATION = 'che.eclipse.org/pending-ai-cleanup';
  * contributed — on the universal developer image that is go, gopls, dlv, cargo, rustc and
  * gcloud. Nothing generates it any more; see `removeGeneratedPathEnv`.
  */
-export const LEGACY_GENERATED_PATH_ENV =
+export const LEGACY_GENERATED_PATH_VALUE =
   '/injected-tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
 /** The same value with the injected-tools entry stripped — i.e. a bare default PATH. */
-const LEGACY_GENERATED_PATH_ENV_WITHOUT_TOOLS = LEGACY_GENERATED_PATH_ENV.replace(
+const DEFAULT_PATH_WITHOUT_INJECTED_TOOLS = LEGACY_GENERATED_PATH_VALUE.replace(
   '/injected-tools/bin:',
   '',
 );
+
+/**
+ * A spec change together with the minimal JSON Patch that applies it.
+ *
+ * `workspace` is a clone, for chaining into the next pass. `ops` are index-based operations
+ * computed against the workspace that was passed in, so they are only valid as long as no
+ * other pass reorders commands or components in between — send them instead of a whole
+ * `/spec/template` replace when this is the only change, so a concurrent edit to an
+ * unrelated part of the template is not clobbered.
+ */
+export type AiToolSpecChange = {
+  workspace: devfileApi.DevWorkspace;
+  ops: api.IPatch[];
+};
 
 /**
  * Strips the tag or digest suffix from a container image reference.
@@ -539,15 +553,16 @@ function isRecognizedToolImage(
  * tool was first added. That is how a workspace created before the bundled-node fix
  * keeps re-creating `/injected-tools/bin/node` on every start.
  *
- * Only commands belonging to a recognized, exactly-matching tool are touched —
- * user devfile commands and custom injector images are left alone.
+ * Only `symlink-<slug>` commands whose slug belongs to a recognized, unambiguously-matching
+ * injector are touched — commands from custom injector images, and any command that is not
+ * named after a known tool, are left alone.
  *
  * Returns null if every command is already current.
  */
 export function refreshAiToolCommands(
   devWorkspace: devfileApi.DevWorkspace,
   allTools: api.AiToolDefinition[],
-): devfileApi.DevWorkspace | null {
+): AiToolSpecChange | null {
   const template = devWorkspace.spec.template;
   const components = (template.components ?? []) as Array<{
     name?: string;
@@ -565,25 +580,35 @@ export function refreshAiToolCommands(
     if (!isAdminManageable(comp) || !comp.container?.image) {
       continue;
     }
-    const tool = allTools.find(t => t.injectorImage === comp.container!.image);
-    if (!tool) {
-      // Unrecognized or outdated — sanitizeStaleAiTools / updateOutdatedAiTools own these.
+    const matches = allTools.filter(t => t.injectorImage === comp.container!.image);
+    if (matches.length !== 1) {
+      // Zero matches: unrecognized or outdated — sanitizeStaleAiTools / updateOutdatedAiTools
+      // own those. More than one: the registry can ship two tools behind the same image that
+      // differ only by `pattern` (the OpenCode init/bundle pair, which the backend separates
+      // by architecture but serves together when arch detection fails). getToolSlug is derived
+      // from the image, so both would claim the same slug and we could rewrite the command to
+      // a pattern this workspace does not use. Leave it alone rather than guess.
       continue;
     }
-    expected.set(getToolSlug(tool), buildPostStartCommandLine(tool));
+    expected.set(getToolSlug(matches[0]), buildPostStartCommandLine(matches[0]));
   }
 
   if (expected.size === 0) {
     return null;
   }
 
-  const outdated = commands.filter(cmd => {
-    const match = cmd.id?.match(/^symlink-(.+)$/);
-    if (!match || cmd.exec?.commandLine === undefined) {
-      return false;
+  // Index into template.commands -> the command line it should carry.
+  const outdated: Array<{ index: number; commandLine: string }> = [];
+  commands.forEach((cmd, index) => {
+    const slug = cmd.id?.match(/^symlink-(.+)$/)?.[1];
+    if (slug === undefined || cmd.exec?.commandLine === undefined) {
+      return;
     }
-    const want = expected.get(match[1]);
-    return want !== undefined && want !== cmd.exec.commandLine;
+
+    const want = expected.get(slug);
+    if (want !== undefined && want !== cmd.exec.commandLine) {
+      outdated.push({ index, commandLine: want });
+    }
   });
 
   if (outdated.length === 0) {
@@ -592,21 +617,19 @@ export function refreshAiToolCommands(
 
   const cloned: devfileApi.DevWorkspace = JSON.parse(JSON.stringify(devWorkspace));
   const clonedCommands = (cloned.spec.template.commands ?? []) as Array<{
-    id?: string;
     exec?: { commandLine?: string };
   }>;
-  for (const cmd of clonedCommands) {
-    const match = cmd.id?.match(/^symlink-(.+)$/);
-    if (!match || !cmd.exec) {
-      continue;
-    }
-    const want = expected.get(match[1]);
-    if (want !== undefined) {
-      cmd.exec.commandLine = want;
-    }
+  for (const { index, commandLine } of outdated) {
+    clonedCommands[index].exec!.commandLine = commandLine;
   }
 
-  return cloned;
+  const ops: api.IPatch[] = outdated.map(({ index, commandLine }) => ({
+    op: 'replace',
+    path: `/spec/template/commands/${index}/exec/commandLine`,
+    value: commandLine,
+  }));
+
+  return { workspace: cloned, ops };
 }
 
 /**
@@ -620,13 +643,14 @@ export function refreshAiToolCommands(
  * AI tool, so it has to be removed on start.
  *
  * Only an exact match of the generated value is removed, and only on a container that mounts
- * the injected-tools volume. A PATH the devfile author wrote is never touched.
+ * the injected-tools volume — which in practice is the editor container plus the injectors,
+ * and the injectors never carry a PATH. A PATH the devfile author wrote is never touched.
  *
  * Returns null if there is nothing to migrate.
  */
 export function removeGeneratedPathEnv(
   devWorkspace: devfileApi.DevWorkspace,
-): devfileApi.DevWorkspace | null {
+): AiToolSpecChange | null {
   type ContainerComponent = {
     container?: {
       volumeMounts?: Array<{ name: string; path: string }>;
@@ -634,38 +658,47 @@ export function removeGeneratedPathEnv(
     };
   };
 
-  const isGenerated = (comp: ContainerComponent): boolean => {
+  const components = (devWorkspace.spec.template.components ?? []) as ContainerComponent[];
+
+  // Index into template.components -> the env list it should keep.
+  const stale: Array<{ index: number; env: Array<{ name: string; value: string }> }> = [];
+  components.forEach((comp, index) => {
     const container = comp.container;
     if (!container?.volumeMounts?.some(vm => vm.name === 'injected-tools')) {
-      return false;
+      return;
     }
 
-    return (
-      container.env?.some(e => e.name === 'PATH' && e.value === LEGACY_GENERATED_PATH_ENV) === true
+    const isGenerated = container.env?.some(
+      e => e.name === 'PATH' && e.value === LEGACY_GENERATED_PATH_VALUE,
     );
-  };
+    if (isGenerated === true) {
+      stale.push({ index, env: container.env!.filter(e => e.name !== 'PATH') });
+    }
+  });
 
-  const components = (devWorkspace.spec.template.components ?? []) as ContainerComponent[];
-  if (!components.some(isGenerated)) {
+  if (stale.length === 0) {
     return null;
   }
 
   const cloned: devfileApi.DevWorkspace = JSON.parse(JSON.stringify(devWorkspace));
   const clonedComponents = (cloned.spec.template.components ?? []) as ContainerComponent[];
-  for (const comp of clonedComponents) {
-    if (!isGenerated(comp)) {
-      continue;
-    }
-
-    const env = comp.container!.env!.filter(e => e.name !== 'PATH');
+  for (const { index } of stale) {
+    const container = clonedComponents[index].container!;
+    const env = container.env!.filter(e => e.name !== 'PATH');
     if (env.length > 0) {
-      comp.container!.env = env;
+      container.env = env;
     } else {
-      delete comp.container!.env;
+      delete container.env;
     }
   }
 
-  return cloned;
+  const ops: api.IPatch[] = stale.map(({ index, env }) =>
+    env.length > 0
+      ? { op: 'replace', path: `/spec/template/components/${index}/container/env`, value: env }
+      : { op: 'remove', path: `/spec/template/components/${index}/container/env` },
+  );
+
+  return { workspace: cloned, ops };
 }
 
 /**
@@ -869,7 +902,7 @@ export function sanitizeStaleAiTools(
         if (pathEntry?.value.includes('/injected-tools/bin:')) {
           pathEntry.value = pathEntry.value.replace('/injected-tools/bin:', '');
           // If PATH is now just the default, remove the override entirely
-          if (pathEntry.value === LEGACY_GENERATED_PATH_ENV_WITHOUT_TOOLS) {
+          if (pathEntry.value === DEFAULT_PATH_WITHOUT_INJECTED_TOOLS) {
             comp.container.env = comp.container.env.filter(e => e.name !== 'PATH');
           }
         }
