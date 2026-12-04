@@ -10,7 +10,7 @@
  *   Red Hat, Inc. - initial API and implementation
  */
 
-import common, { Architecture } from '@eclipse-che/common';
+import common from '@eclipse-che/common';
 import {
   AlertVariant,
   Button,
@@ -19,6 +19,7 @@ import {
   Popover,
 } from '@patternfly/react-core';
 import { PencilAltIcon } from '@patternfly/react-icons';
+import { createSelector } from '@reduxjs/toolkit';
 import React from 'react';
 import { connect, ConnectedProps } from 'react-redux';
 
@@ -26,13 +27,18 @@ import { lazyInject } from '@/inversify.config';
 import { EditorSelectorModal } from '@/pages/WorkspaceDetails/OverviewTab/Editor/SelectorModal';
 import overviewStyles from '@/pages/WorkspaceDetails/OverviewTab/index.module.css';
 import { AppAlerts } from '@/services/alerts/appAlerts';
-import { getCurrentEditorId, getCurrentEditorLabel } from '@/services/helpers/editor';
+import {
+  filterEditors,
+  getCurrentEditorId,
+  getCurrentEditorLabel,
+  isEditorFilteredOut,
+} from '@/services/helpers/editor';
 import getRandomString from '@/services/helpers/random';
-import { che } from '@/services/models';
 import { Workspace } from '@/services/workspace-adapter';
 import { RootState } from '@/store';
 import { selectCurrentArchitecture } from '@/store/ClusterConfig/selectors';
 import { selectEditors } from '@/store/Plugins/chePlugins/selectors';
+import { selectEditorsVisibility } from '@/store/ServerConfig';
 import { changeWorkspaceEditor } from '@/store/Workspaces/devWorkspaces/actions/actionCreators/changeWorkspaceEditor';
 
 export type Props = MappedProps & {
@@ -50,10 +56,25 @@ export class EditorFormGroup extends React.PureComponent<Props, State> {
 
   state: State = { isSelectorOpen: false };
 
-  private get filteredEditors(): che.Plugin[] {
-    const { editors, currentArchitecture } = this.props;
-    return editors.filter(
-      e => !currentArchitecture || !e.arch || e.arch.includes(currentArchitecture as Architecture),
+  /**
+   * Editors offered in the Change Editor modal, under the Create Workspace visibility rules.
+   * Memoized: a new array on every render resets the open modal to its initial state.
+   */
+  private readonly selectEditorsForModal = createSelector(
+    (props: Props) => props.editors,
+    (props: Props) => props.currentArchitecture,
+    (props: Props) => props.editorsVisibility,
+    filterEditors,
+  );
+
+  /** True when the workspace runs on a registry editor the visibility rules no longer offer. */
+  private get isCurrentEditorHidden(): boolean {
+    const { editors, workspace, currentArchitecture, editorsVisibility } = this.props;
+    return isEditorFilteredOut(
+      getCurrentEditorId(workspace),
+      editors,
+      currentArchitecture,
+      editorsVisibility,
     );
   }
 
@@ -77,9 +98,9 @@ export class EditorFormGroup extends React.PureComponent<Props, State> {
   }
 
   public render(): React.ReactNode {
-    const { readonly, workspace } = this.props;
+    const { readonly, workspace, editors } = this.props;
     const { isSelectorOpen } = this.state;
-    const editors = this.filteredEditors;
+    // the complete list, so a workspace on a hidden editor still shows a name, not a raw ID
     const label = getCurrentEditorLabel(workspace, editors);
     const currentEditorId = getCurrentEditorId(workspace);
 
@@ -111,7 +132,8 @@ export class EditorFormGroup extends React.PureComponent<Props, State> {
         <EditorSelectorModal
           isOpen={isSelectorOpen}
           currentEditorId={currentEditorId}
-          editors={editors}
+          isCurrentEditorHidden={this.isCurrentEditorHidden}
+          editors={this.selectEditorsForModal(this.props)}
           onConfirm={editorId => this.handleConfirm(editorId)}
           onClose={() => this.setState({ isSelectorOpen: false })}
         />
@@ -122,7 +144,8 @@ export class EditorFormGroup extends React.PureComponent<Props, State> {
 
 const mapStateToProps = (state: RootState) => ({
   editors: selectEditors(state),
-  currentArchitecture: selectCurrentArchitecture(state) as Architecture | undefined,
+  currentArchitecture: selectCurrentArchitecture(state),
+  editorsVisibility: selectEditorsVisibility(state),
 });
 
 const mapDispatchToProps = {

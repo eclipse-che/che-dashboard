@@ -33,6 +33,7 @@ function makePlugin(
   name: string,
   version: string,
   displayName: string,
+  arch: Architecture[] = ['x86_64', 'arm64'],
 ): che.Plugin {
   return {
     id: `${publisher}/${name}/${version}`,
@@ -44,6 +45,7 @@ function makePlugin(
     icon: '<svg/>',
     iconMediatype: 'image/svg+xml',
     links: { devfile: '' },
+    arch,
   };
 }
 
@@ -52,10 +54,32 @@ const editors = [
   makePlugin('che-incubator', 'che-idea-server', 'latest', 'JetBrains IntelliJ IDEA'),
 ];
 
-const amd64OnlyEditor: che.Plugin = {
-  ...makePlugin('che-incubator', 'amd64-only', 'latest', 'AMD64 Only Editor'),
-  arch: ['amd64'],
+const amd64OnlyEditor = makePlugin('che-incubator', 'amd64-only', 'latest', 'AMD64 Only Editor', [
+  'amd64',
+]);
+
+const deprecatedEditor: che.Plugin = {
+  ...makePlugin('che-incubator', 'che-code', 'next', 'VS Code - Open Source'),
+  tags: ['Deprecated'],
 };
+
+// no `arch` attribute at all
+const archLessEditor: che.Plugin = {
+  id: 'che-incubator/arch-less/latest',
+  name: 'arch-less',
+  publisher: 'che-incubator',
+  displayName: 'Arch Less Editor',
+  type: 'Che Editor',
+  version: 'latest',
+  icon: '<svg/>',
+  iconMediatype: 'image/svg+xml',
+  links: { devfile: '' },
+};
+
+function getModalEditorIds(): string[] {
+  const ids = screen.getByTestId('mock-editor-selector-modal-editors').textContent || '';
+  return ids === '' ? [] : ids.split(',');
+}
 
 const mockChangeEditor = jest.fn().mockResolvedValue(undefined);
 
@@ -67,13 +91,19 @@ function buildWorkspace(editorId?: string): Workspace {
   return constructWorkspace(builder.build());
 }
 
-function getComponent(readonly: boolean, workspace: Workspace, arch?: string): React.ReactElement {
+function getComponent(
+  readonly: boolean,
+  workspace: Workspace,
+  arch?: string,
+  editorsVisibility?: { showDeprecated: boolean; hideById: string[] },
+): React.ReactElement {
   return (
     <EditorFormGroup
       readonly={readonly}
       workspace={workspace}
       editors={editors}
       currentArchitecture={arch as Architecture | undefined}
+      editorsVisibility={editorsVisibility}
       changeEditor={mockChangeEditor}
     />
   );
@@ -143,8 +173,7 @@ describe('EditorFormGroup', () => {
     );
   });
 
-  it('filters editors by architecture when currentArchitecture is set', () => {
-    // amd64OnlyEditor should be excluded when architecture is arm64
+  it('filters editors by architecture but keeps the label of the current one', async () => {
     const { renderComponent: render } = getComponentRenderer(
       (readonly: boolean, workspace: Workspace) => (
         <EditorFormGroup
@@ -152,13 +181,139 @@ describe('EditorFormGroup', () => {
           workspace={workspace}
           editors={[...editors, amd64OnlyEditor]}
           currentArchitecture={'arm64' as Architecture}
+          editorsVisibility={undefined}
           changeEditor={mockChangeEditor}
         />
       ),
     );
     render(false, buildWorkspace('che-incubator/amd64-only/latest'));
-    // label falls back to raw id since amd64-only is filtered out
-    expect(screen.getByText('che-incubator/amd64-only/latest')).toBeInTheDocument();
+    expect(screen.getByText('AMD64 Only Editor')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Change editor/i }));
+    expect(getModalEditorIds()).not.toContain('che-incubator/amd64-only/latest');
+  });
+
+  it('hides a deprecated editor but keeps its label', async () => {
+    const { renderComponent: render } = getComponentRenderer(
+      (readonly: boolean, workspace: Workspace) => (
+        <EditorFormGroup
+          readonly={readonly}
+          workspace={workspace}
+          editors={[...editors, deprecatedEditor]}
+          currentArchitecture={'x86_64' as Architecture}
+          editorsVisibility={undefined}
+          changeEditor={mockChangeEditor}
+        />
+      ),
+    );
+    render(false, buildWorkspace('che-incubator/che-code/next'));
+    expect(screen.getByText('VS Code - Open Source')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Change editor/i }));
+    expect(getModalEditorIds()).not.toContain('che-incubator/che-code/next');
+  });
+
+  // not offered once the architecture is known, the same as on Create Workspace
+  it('hides an editor which declares no architecture', async () => {
+    const { renderComponent: render } = getComponentRenderer(
+      (readonly: boolean, workspace: Workspace) => (
+        <EditorFormGroup
+          readonly={readonly}
+          workspace={workspace}
+          editors={[...editors, archLessEditor]}
+          currentArchitecture={'x86_64' as Architecture}
+          editorsVisibility={undefined}
+          changeEditor={mockChangeEditor}
+        />
+      ),
+    );
+    render(false, buildWorkspace('che-incubator/che-code/latest'));
+    await userEvent.click(screen.getByRole('button', { name: /Change editor/i }));
+
+    const modalEditorIds = getModalEditorIds();
+    expect(modalEditorIds).toContain('che-incubator/che-code/latest');
+    expect(modalEditorIds).not.toContain('che-incubator/arch-less/latest');
+  });
+
+  it('keeps an editor which declares no architecture when the architecture is unknown', async () => {
+    const { renderComponent: render } = getComponentRenderer(
+      (readonly: boolean, workspace: Workspace) => (
+        <EditorFormGroup
+          readonly={readonly}
+          workspace={workspace}
+          editors={[...editors, archLessEditor]}
+          currentArchitecture={undefined}
+          editorsVisibility={undefined}
+          changeEditor={mockChangeEditor}
+        />
+      ),
+    );
+    render(false, buildWorkspace('che-incubator/che-code/latest'));
+    await userEvent.click(screen.getByRole('button', { name: /Change editor/i }));
+
+    expect(getModalEditorIds()).toContain('che-incubator/arch-less/latest');
+  });
+
+  it('hides the editors listed in editorsVisibility.hideById', async () => {
+    renderComponent(false, buildWorkspace('che-incubator/che-code/latest'), 'x86_64', {
+      showDeprecated: false,
+      hideById: ['che-incubator/che-idea-server/latest'],
+    });
+    await userEvent.click(screen.getByRole('button', { name: /Change editor/i }));
+
+    const modalEditorIds = getModalEditorIds();
+    expect(modalEditorIds).toContain('che-incubator/che-code/latest');
+    expect(modalEditorIds).not.toContain('che-incubator/che-idea-server/latest');
+  });
+
+  it('hides the editors listed in editorsVisibility.hideById when the architecture is unknown', async () => {
+    renderComponent(false, buildWorkspace('che-incubator/che-code/latest'), undefined, {
+      showDeprecated: false,
+      hideById: ['che-incubator/che-idea-server/latest'],
+    });
+    await userEvent.click(screen.getByRole('button', { name: /Change editor/i }));
+
+    const modalEditorIds = getModalEditorIds();
+    expect(modalEditorIds).toContain('che-incubator/che-code/latest');
+    expect(modalEditorIds).not.toContain('che-incubator/che-idea-server/latest');
+  });
+
+  it('reports a hidden current editor to the modal', async () => {
+    renderComponent(false, buildWorkspace('che-incubator/che-idea-server/latest'), 'x86_64', {
+      showDeprecated: false,
+      hideById: ['che-incubator/che-idea-server/latest'],
+    });
+    await userEvent.click(screen.getByRole('button', { name: /Change editor/i }));
+
+    expect(screen.getByTestId('mock-editor-selector-modal-current-hidden')).toHaveTextContent(
+      'true',
+    );
+  });
+
+  it('reports an editor the registry does not know as a custom one', async () => {
+    renderComponent(false, buildWorkspace('custom-publisher/my-editor/dev'), 'x86_64', undefined);
+    await userEvent.click(screen.getByRole('button', { name: /Change editor/i }));
+
+    expect(screen.getByTestId('mock-editor-selector-modal-current-hidden')).toHaveTextContent(
+      'false',
+    );
+  });
+
+  it('does not report an editor which is still offered as hidden', async () => {
+    renderComponent(false, buildWorkspace('che-incubator/che-code/latest'), 'x86_64', undefined);
+    await userEvent.click(screen.getByRole('button', { name: /Change editor/i }));
+
+    expect(screen.getByTestId('mock-editor-selector-modal-current-hidden')).toHaveTextContent(
+      'false',
+    );
+  });
+
+  it('keeps the label of a workspace which runs on a hidden editor', () => {
+    renderComponent(false, buildWorkspace('che-incubator/che-idea-server/latest'), 'x86_64', {
+      showDeprecated: false,
+      hideById: ['che-incubator/che-idea-server/latest'],
+    });
+    expect(screen.getByText('JetBrains IntelliJ IDEA')).toBeInTheDocument();
   });
 
   it('closes the modal without calling changeEditor when Close Modal is clicked', async () => {

@@ -38,6 +38,8 @@ import { che } from '@/services/models';
 export type Props = {
   isOpen: boolean;
   currentEditorId: string | undefined;
+  // the workspace runs on an editor the visibility rules keep out of `editors`
+  isCurrentEditorHidden: boolean;
   editors: che.Plugin[];
   onConfirm: (editorId: string) => void;
   onClose: () => void;
@@ -100,6 +102,11 @@ export class EditorSelectorModal extends React.PureComponent<Props, State> {
 
   private get hasChanged(): boolean {
     return this.selectedEditorId !== (this.props.currentEditorId ?? '');
+  }
+
+  // without a selected group - empty list, or a current ID with no '/' - the ID would be '/'
+  private get canSave(): boolean {
+    return this.state.selectedGroupKey !== '' && this.hasChanged;
   }
 
   private handleSelectGroup(group: EditorGroup): void {
@@ -174,7 +181,8 @@ export class EditorSelectorModal extends React.PureComponent<Props, State> {
   }
 
   public render(): React.ReactNode {
-    const { isOpen, currentEditorId, editors, onConfirm, onClose } = this.props;
+    const { isOpen, currentEditorId, isCurrentEditorHidden, editors, onConfirm, onClose } =
+      this.props;
     const { selectedGroupKey, versionsByGroup, filterText } = this.state;
 
     const groups = groupEditorsByName(editors);
@@ -182,8 +190,11 @@ export class EditorSelectorModal extends React.PureComponent<Props, State> {
     const currentGroupKey = currentEditorId
       ? currentEditorId.split('/').slice(0, -1).join('/')
       : undefined;
+    // a hidden editor is missing from the groups too, but it is not a custom one
     const isCustomEditor =
-      currentGroupKey !== undefined && !groups.some(g => g.key === currentGroupKey);
+      currentGroupKey !== undefined &&
+      !isCurrentEditorHidden &&
+      !groups.some(g => g.key === currentGroupKey);
 
     const lowerFilter = filterText.toLowerCase();
     const filteredGroups = filterText
@@ -270,7 +281,7 @@ export class EditorSelectorModal extends React.PureComponent<Props, State> {
           <Button
             key="confirm"
             variant="primary"
-            isDisabled={!this.hasChanged}
+            isDisabled={!this.canSave}
             onClick={() => onConfirm(this.selectedEditorId)}
           >
             Save
