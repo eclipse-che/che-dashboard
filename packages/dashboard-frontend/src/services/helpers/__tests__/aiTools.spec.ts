@@ -14,6 +14,7 @@
 
 import { api } from '@eclipse-che/common';
 
+import devfileApi from '@/services/devfileApi';
 import {
   addAiToolToWorkspace,
   ADMIN_MANAGEABLE_ATTRIBUTE,
@@ -21,9 +22,11 @@ import {
   getInjectedAiToolInfo,
   getInjectedAiToolNames,
   getInjectedAiToolVersions,
+  LEGACY_GENERATED_PATH_ENV,
   PENDING_CLEANUP_ANNOTATION,
   refreshAiToolCommands,
   removeAiToolFromWorkspace,
+  removeGeneratedPathEnv,
   sanitizeStaleAiTools,
   stripImageTag,
   toolCommandIds,
@@ -452,9 +455,30 @@ describe('aiTools', () => {
       expect(patched.spec.template.events?.postStart).toBeUndefined();
     });
 
-    it('should add PATH env var to editor container', () => {
+    it.each(['anthropic/claude', 'google/gemini'])(
+      'should not add a PATH env var when the editor container declares none (%s)',
+      providerId => {
+        const workspace = buildWorkspaceWithComponents([
+          { name: 'editor', container: { image: 'che-code:latest' } },
+        ]);
+
+        const patched = addAiToolToWorkspace(workspace, providerId, ALL_TOOLS);
+        const editorComp = patched.spec.template.components?.find(c => c.name === 'editor') as
+          | { container?: { env?: Array<{ name: string; value: string }> } }
+          | undefined;
+
+        // A container-level PATH replaces the image's ENV PATH instead of extending it,
+        // which would hide go/cargo/gcloud. /injected-tools/bin comes from the shell rc files.
+        expect(editorComp?.container?.env?.find(e => e.name === 'PATH')).toBeUndefined();
+      },
+    );
+
+    it('should leave unrelated env vars untouched when no PATH is declared', () => {
       const workspace = buildWorkspaceWithComponents([
-        { name: 'editor', container: { image: 'che-code:latest' } },
+        {
+          name: 'editor',
+          container: { image: 'che-code:latest', env: [{ name: 'FOO', value: 'bar' }] },
+        },
       ]);
 
       const patched = addAiToolToWorkspace(workspace, 'anthropic/claude', ALL_TOOLS);
@@ -462,9 +486,7 @@ describe('aiTools', () => {
         | { container?: { env?: Array<{ name: string; value: string }> } }
         | undefined;
 
-      const pathEnv = editorComp?.container?.env?.find(e => e.name === 'PATH');
-      expect(pathEnv).toBeDefined();
-      expect(pathEnv?.value).toContain('/injected-tools/bin');
+      expect(editorComp?.container?.env).toEqual([{ name: 'FOO', value: 'bar' }]);
     });
 
     it('should prepend to existing PATH env var without duplicating', () => {
@@ -1607,6 +1629,95 @@ describe('aiTools', () => {
         (c: { id?: string }) => c.id === 'build',
       ) as { exec?: { commandLine?: string } } | undefined;
       expect(build?.exec?.commandLine).toBe('make build');
+    });
+  });
+
+  describe('removeGeneratedPathEnv', () => {
+    type EnvComponent = {
+      container?: {
+        volumeMounts?: Array<{ name: string; path: string }>;
+        env?: Array<{ name: string; value: string }>;
+      };
+    };
+
+    function findEditor(devWorkspace: devfileApi.DevWorkspace): EnvComponent | undefined {
+      return devWorkspace.spec.template.components?.find(
+        (c: { name?: string }) => c.name === 'editor',
+      ) as EnvComponent | undefined;
+    }
+
+    function buildEditor(env?: Array<{ name: string; value: string }>, mountTools = true) {
+      return buildWorkspaceWithComponents([
+        {
+          name: 'editor',
+          container: {
+            image: 'che-code:latest',
+            volumeMounts: mountTools ? [{ name: 'injected-tools', path: '/injected-tools' }] : [],
+            ...(env ? { env } : {}),
+          },
+        },
+      ]);
+    }
+
+    it('should drop the generated PATH env var', () => {
+      const workspace = buildEditor([{ name: 'PATH', value: LEGACY_GENERATED_PATH_ENV }]);
+
+      const result = removeGeneratedPathEnv(workspace.ref);
+      expect(result).not.toBeNull();
+      expect(findEditor(result!)?.container?.env).toBeUndefined();
+    });
+
+    it('should keep other env vars when dropping the generated PATH', () => {
+      const workspace = buildEditor([
+        { name: 'PATH', value: LEGACY_GENERATED_PATH_ENV },
+        { name: 'HOST_USERS', value: 'true' },
+      ]);
+
+      const result = removeGeneratedPathEnv(workspace.ref);
+      expect(findEditor(result!)?.container?.env).toEqual([{ name: 'HOST_USERS', value: 'true' }]);
+    });
+
+    it('should not mutate the input workspace', () => {
+      const workspace = buildEditor([{ name: 'PATH', value: LEGACY_GENERATED_PATH_ENV }]);
+
+      removeGeneratedPathEnv(workspace.ref);
+      expect(findEditor(workspace.ref)?.container?.env).toEqual([
+        { name: 'PATH', value: LEGACY_GENERATED_PATH_ENV },
+      ]);
+    });
+
+    it('should leave a user-authored PATH alone', () => {
+      const custom = '/injected-tools/bin:/opt/my-tools/bin:/usr/bin';
+      const workspace = buildEditor([{ name: 'PATH', value: custom }]);
+
+      expect(removeGeneratedPathEnv(workspace.ref)).toBeNull();
+    });
+
+    it('should ignore containers that do not mount the injected-tools volume', () => {
+      const workspace = buildEditor([{ name: 'PATH', value: LEGACY_GENERATED_PATH_ENV }], false);
+
+      expect(removeGeneratedPathEnv(workspace.ref)).toBeNull();
+    });
+
+    it('should return null when there is no PATH env var', () => {
+      expect(removeGeneratedPathEnv(buildEditor().ref)).toBeNull();
+    });
+
+    it('should return null for a workspace without container components', () => {
+      const workspace = buildWorkspaceWithComponents([
+        { name: 'injected-tools', volume: { size: '512Mi' } },
+      ]);
+
+      expect(removeGeneratedPathEnv(workspace.ref)).toBeNull();
+    });
+
+    it('should be a no-op on a workspace produced by the current addAiToolToWorkspace', () => {
+      const workspace = buildWorkspaceWithComponents([
+        { name: 'editor', container: { image: 'che-code:latest' } },
+      ]);
+      const patched = addAiToolToWorkspace(workspace, 'google/gemini', ALL_TOOLS);
+
+      expect(removeGeneratedPathEnv(patched)).toBeNull();
     });
   });
 });

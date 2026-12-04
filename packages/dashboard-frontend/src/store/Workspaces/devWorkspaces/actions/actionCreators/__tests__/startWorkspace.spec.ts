@@ -55,10 +55,12 @@ jest.mock('@/services/backend-client/devWorkspaceApi', () => ({
 const mockSanitizeStaleAiTools = jest.fn().mockReturnValue(null);
 const mockUpdateOutdatedAiTools = jest.fn().mockReturnValue(null);
 const mockRefreshAiToolCommands = jest.fn().mockReturnValue(null);
+const mockRemoveGeneratedPathEnv = jest.fn().mockReturnValue(null);
 jest.mock('@/services/helpers/aiTools', () => ({
   sanitizeStaleAiTools: (...args: unknown[]) => mockSanitizeStaleAiTools(...args),
   updateOutdatedAiTools: (...args: unknown[]) => mockUpdateOutdatedAiTools(...args),
   refreshAiToolCommands: (...args: unknown[]) => mockRefreshAiToolCommands(...args),
+  removeGeneratedPathEnv: (...args: unknown[]) => mockRemoveGeneratedPathEnv(...args),
 }));
 
 const mockNamespace = 'test-namespace';
@@ -328,6 +330,46 @@ describe('devWorkspaces, actions', () => {
       expect(mockPatchWorkspace).toHaveBeenCalledWith(mockNamespace, mockName, [
         { op: 'replace', path: '/spec/template', value: refreshedWorkspace.spec.template },
       ]);
+    });
+
+    it('should patch a stripped PATH env var when nothing else changed', async () => {
+      // sanitize, update and refresh all return null — the PATH migration is the only
+      // pass with something to contribute, and it must still be PATCHed.
+      const pathFixedWorkspace = {
+        ...mockWorkspace,
+        metadata: { ...mockWorkspace.metadata, annotations: undefined },
+        spec: {
+          ...mockWorkspace.spec,
+          template: {
+            components: [{ name: 'editor', container: { image: 'che-code:latest' } }],
+          },
+        },
+      };
+      mockRemoveGeneratedPathEnv.mockReturnValueOnce(pathFixedWorkspace);
+      mockPatchWorkspace.mockResolvedValueOnce({ devWorkspace: mockWorkspace });
+
+      await store.dispatch(startWorkspace(mockWorkspace));
+
+      expect(mockPatchWorkspace).toHaveBeenCalledWith(mockNamespace, mockName, [
+        { op: 'replace', path: '/spec/template', value: pathFixedWorkspace.spec.template },
+      ]);
+    });
+
+    it('should run the PATH migration on the result of the earlier AI passes', async () => {
+      const refreshedWorkspace = {
+        ...mockWorkspace,
+        metadata: { ...mockWorkspace.metadata, annotations: undefined },
+        spec: {
+          ...mockWorkspace.spec,
+          template: { commands: [{ id: 'symlink-gemini-cli' }] },
+        },
+      };
+      mockRefreshAiToolCommands.mockReturnValueOnce(refreshedWorkspace);
+      mockPatchWorkspace.mockResolvedValueOnce({ devWorkspace: mockWorkspace });
+
+      await store.dispatch(startWorkspace(mockWorkspace));
+
+      expect(mockRemoveGeneratedPathEnv).toHaveBeenCalledWith(refreshedWorkspace);
     });
 
     it('should patch workspace with template only when annotations are absent', async () => {

@@ -17,6 +17,7 @@ import devfileApi from '@/services/devfileApi';
 import { DEVWORKSPACE_CHE_EDITOR } from '@/services/devfileApi/devWorkspace/metadata';
 import {
   refreshAiToolCommands,
+  removeGeneratedPathEnv,
   sanitizeStaleAiTools,
   updateOutdatedAiTools,
 } from '@/services/helpers/aiTools';
@@ -103,7 +104,10 @@ export const startWorkspace =
       // postStart commands up to date with what the dashboard generates today.
       const refreshSource = aiUpdated ?? aiPatched ?? workspace;
       const aiRefreshed = refreshAiToolCommands(refreshSource, aiTools);
-      const aiResult = aiRefreshed ?? aiUpdated ?? aiPatched;
+      // Older dashboards pinned a container-level PATH that hid the image's own PATH.
+      const pathSource = aiRefreshed ?? refreshSource;
+      const aiPathFixed = removeGeneratedPathEnv(pathSource);
+      const aiResult = aiPathFixed ?? aiRefreshed ?? aiUpdated ?? aiPatched;
       if (aiResult) {
         const patchOps: { op: string; path: string; value: unknown }[] = [
           { op: 'replace', path: '/spec/template', value: aiResult.spec.template },

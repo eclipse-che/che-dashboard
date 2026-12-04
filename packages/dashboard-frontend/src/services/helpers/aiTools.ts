@@ -35,6 +35,24 @@ export const ADMIN_MANAGEABLE_ATTRIBUTE = 'che.eclipse.org/admin-manageable';
 export const PENDING_CLEANUP_ANNOTATION = 'che.eclipse.org/pending-ai-cleanup';
 
 /**
+ * The container-level PATH value older dashboards wrote into the editor component when a
+ * devfile declared no PATH of its own.
+ *
+ * It is kept only to recognize and undo that value. A container `env` entry replaces the
+ * image's `ENV PATH` instead of extending it, so this dropped every directory the image
+ * contributed — on the universal developer image that is go, gopls, dlv, cargo, rustc and
+ * gcloud. Nothing generates it any more; see `removeGeneratedPathEnv`.
+ */
+export const LEGACY_GENERATED_PATH_ENV =
+  '/injected-tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+
+/** The same value with the injected-tools entry stripped — i.e. a bare default PATH. */
+const LEGACY_GENERATED_PATH_ENV_WITHOUT_TOOLS = LEGACY_GENERATED_PATH_ENV.replace(
+  '/injected-tools/bin:',
+  '',
+);
+
+/**
  * Strips the tag or digest suffix from a container image reference.
  * e.g. 'quay.io/example/claude-code:next' → 'quay.io/example/claude-code'
  *      'quay.io/example/claude-code@sha256:abc' → 'quay.io/example/claude-code'
@@ -348,21 +366,19 @@ export function addAiToolToWorkspace(
         editorComp.container.volumeMounts.push({ name: 'injected-tools', path: '/injected-tools' });
       }
 
-      // Prepend /injected-tools/bin to PATH at the container env level
-      editorComp.container.env = editorComp.container.env ?? [];
-      const pathEntry = editorComp.container.env.find(e => e.name === 'PATH');
-      if (pathEntry) {
-        if (!pathEntry.value.includes('/injected-tools/bin')) {
-          pathEntry.value = `/injected-tools/bin:${pathEntry.value}`;
-        }
-      } else {
-        // $(PATH) substitution cannot be used here — it is resolved by the operator
-        // after container startup, causing entrypoint failures. The fallback value
-        // matches the default PATH of the che-code editor image.
-        editorComp.container.env.push({
-          name: 'PATH',
-          value: '/injected-tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-        });
+      // Prepend /injected-tools/bin to PATH only when the devfile already declares PATH.
+      //
+      // A container-level PATH entry REPLACES the image's `ENV PATH` — Kubernetes does not
+      // merge them, and `$(PATH)` expands only against env vars declared in the same container
+      // spec, never against the image. So synthesising a PATH here would silently drop
+      // everything the image put on it (on UDI: go, gopls, dlv, cargo, rustc, gcloud, ...).
+      //
+      // When no PATH is declared we leave the image value alone and rely on the postStart
+      // command, which appends `export PATH="/injected-tools/bin:$PATH"` to the shell rc
+      // files. That form is additive, and it is how the image itself exposes nvm's node.
+      const pathEntry = editorComp.container.env?.find(e => e.name === 'PATH');
+      if (pathEntry && !pathEntry.value.includes('/injected-tools/bin')) {
+        pathEntry.value = `/injected-tools/bin:${pathEntry.value}`;
       }
     }
   }
@@ -594,6 +610,65 @@ export function refreshAiToolCommands(
 }
 
 /**
+ * Drops the container-level PATH env var that older dashboards synthesised for AI tool
+ * containers.
+ *
+ * That entry replaced the image's `ENV PATH` rather than extending it, so the workspace lost
+ * every directory the image contributed — `go`, `gopls`, `dlv`, `cargo`, `rustc` and `gcloud`
+ * all stopped resolving on the universal developer image. Current builds no longer create it,
+ * but the value is persisted in the DevWorkspace spec of every workspace that already has an
+ * AI tool, so it has to be removed on start.
+ *
+ * Only an exact match of the generated value is removed, and only on a container that mounts
+ * the injected-tools volume. A PATH the devfile author wrote is never touched.
+ *
+ * Returns null if there is nothing to migrate.
+ */
+export function removeGeneratedPathEnv(
+  devWorkspace: devfileApi.DevWorkspace,
+): devfileApi.DevWorkspace | null {
+  type ContainerComponent = {
+    container?: {
+      volumeMounts?: Array<{ name: string; path: string }>;
+      env?: Array<{ name: string; value: string }>;
+    };
+  };
+
+  const isGenerated = (comp: ContainerComponent): boolean => {
+    const container = comp.container;
+    if (!container?.volumeMounts?.some(vm => vm.name === 'injected-tools')) {
+      return false;
+    }
+
+    return (
+      container.env?.some(e => e.name === 'PATH' && e.value === LEGACY_GENERATED_PATH_ENV) === true
+    );
+  };
+
+  const components = (devWorkspace.spec.template.components ?? []) as ContainerComponent[];
+  if (!components.some(isGenerated)) {
+    return null;
+  }
+
+  const cloned: devfileApi.DevWorkspace = JSON.parse(JSON.stringify(devWorkspace));
+  const clonedComponents = (cloned.spec.template.components ?? []) as ContainerComponent[];
+  for (const comp of clonedComponents) {
+    if (!isGenerated(comp)) {
+      continue;
+    }
+
+    const env = comp.container!.env!.filter(e => e.name !== 'PATH');
+    if (env.length > 0) {
+      comp.container!.env = env;
+    } else {
+      delete comp.container!.env;
+    }
+  }
+
+  return cloned;
+}
+
+/**
  * Removes all admin-manageable AI tool components whose injector image is
  * no longer recognized (not in `allTools`), along with their commands and events.
  * Also removes orphaned tool commands (install/symlink/run/cleanup) whose
@@ -794,7 +869,7 @@ export function sanitizeStaleAiTools(
         if (pathEntry?.value.includes('/injected-tools/bin:')) {
           pathEntry.value = pathEntry.value.replace('/injected-tools/bin:', '');
           // If PATH is now just the default, remove the override entirely
-          if (pathEntry.value === '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin') {
+          if (pathEntry.value === LEGACY_GENERATED_PATH_ENV_WITHOUT_TOOLS) {
             comp.container.env = comp.container.env.filter(e => e.name !== 'PATH');
           }
         }
