@@ -54,9 +54,13 @@ jest.mock('@/services/backend-client/devWorkspaceApi', () => ({
 
 const mockSanitizeStaleAiTools = jest.fn().mockReturnValue(null);
 const mockUpdateOutdatedAiTools = jest.fn().mockReturnValue(null);
+const mockRefreshAiToolCommands = jest.fn().mockReturnValue(null);
+const mockRemoveGeneratedPathEnv = jest.fn().mockReturnValue(null);
 jest.mock('@/services/helpers/aiTools', () => ({
   sanitizeStaleAiTools: (...args: unknown[]) => mockSanitizeStaleAiTools(...args),
   updateOutdatedAiTools: (...args: unknown[]) => mockUpdateOutdatedAiTools(...args),
+  refreshAiToolCommands: (...args: unknown[]) => mockRefreshAiToolCommands(...args),
+  removeGeneratedPathEnv: (...args: unknown[]) => mockRemoveGeneratedPathEnv(...args),
 }));
 
 const mockNamespace = 'test-namespace';
@@ -303,6 +307,103 @@ describe('devWorkspaces, actions', () => {
           value: patchedWorkspace.metadata.annotations,
         },
       ]);
+    });
+
+    const REFRESH_OP = {
+      op: 'replace',
+      path: '/spec/template/commands/1/exec/commandLine',
+      value: 'refreshed',
+    };
+    const PATH_OP = { op: 'remove', path: '/spec/template/components/0/container/env' };
+
+    function buildMigrationResult(
+      template: Record<string, unknown>,
+      ops: Array<Record<string, unknown>>,
+    ) {
+      return {
+        workspace: {
+          ...mockWorkspace,
+          metadata: { ...mockWorkspace.metadata, annotations: undefined },
+          spec: { ...mockWorkspace.spec, template },
+        },
+        ops,
+      };
+    }
+
+    it('should patch only the refreshed command when nothing structural changed', async () => {
+      // sanitize and update both return null (image unchanged), so only the command refresh
+      // has anything to contribute. Replacing the whole template here would clobber a devfile
+      // edit made since the workspace was read, so the targeted op must be used instead.
+      const refreshed = buildMigrationResult(
+        { commands: [{ id: 'symlink-gemini-cli', exec: { commandLine: 'refreshed' } }] },
+        [REFRESH_OP],
+      );
+      mockRefreshAiToolCommands.mockReturnValueOnce(refreshed);
+      mockPatchWorkspace.mockResolvedValueOnce({ devWorkspace: mockWorkspace });
+
+      await store.dispatch(startWorkspace(mockWorkspace));
+
+      expect(mockPatchWorkspace).toHaveBeenCalledWith(mockNamespace, mockName, [REFRESH_OP]);
+    });
+
+    it('should patch only the stripped PATH env var when nothing structural changed', async () => {
+      const pathFixed = buildMigrationResult(
+        { components: [{ name: 'editor', container: { image: 'che-code:latest' } }] },
+        [PATH_OP],
+      );
+      mockRemoveGeneratedPathEnv.mockReturnValueOnce(pathFixed);
+      mockPatchWorkspace.mockResolvedValueOnce({ devWorkspace: mockWorkspace });
+
+      await store.dispatch(startWorkspace(mockWorkspace));
+
+      expect(mockPatchWorkspace).toHaveBeenCalledWith(mockNamespace, mockName, [PATH_OP]);
+    });
+
+    it('should combine the ops of both migrations', async () => {
+      const refreshed = buildMigrationResult({ commands: [] }, [REFRESH_OP]);
+      const pathFixed = buildMigrationResult({ components: [] }, [PATH_OP]);
+      mockRefreshAiToolCommands.mockReturnValueOnce(refreshed);
+      mockRemoveGeneratedPathEnv.mockReturnValueOnce(pathFixed);
+      mockPatchWorkspace.mockResolvedValueOnce({ devWorkspace: mockWorkspace });
+
+      await store.dispatch(startWorkspace(mockWorkspace));
+
+      expect(mockPatchWorkspace).toHaveBeenCalledWith(mockNamespace, mockName, [
+        REFRESH_OP,
+        PATH_OP,
+      ]);
+    });
+
+    it('should replace the whole template when a structural pass also changed it', async () => {
+      // sanitizeStaleAiTools adds and removes components, so the migrations' index-based ops
+      // are no longer valid against the stored resource — the full template must go.
+      const sanitized = {
+        ...mockWorkspace,
+        metadata: { ...mockWorkspace.metadata, annotations: undefined },
+        spec: { ...mockWorkspace.spec, template: { components: [] } },
+      };
+      const pathFixed = buildMigrationResult({ components: [], commands: [] }, [PATH_OP]);
+      mockSanitizeStaleAiTools.mockReturnValueOnce(sanitized);
+      mockRemoveGeneratedPathEnv.mockReturnValueOnce(pathFixed);
+      mockPatchWorkspace.mockResolvedValueOnce({ devWorkspace: mockWorkspace });
+
+      await store.dispatch(startWorkspace(mockWorkspace));
+
+      expect(mockPatchWorkspace).toHaveBeenCalledWith(mockNamespace, mockName, [
+        { op: 'replace', path: '/spec/template', value: pathFixed.workspace.spec.template },
+      ]);
+    });
+
+    it('should run the PATH migration on the result of the earlier AI passes', async () => {
+      const refreshed = buildMigrationResult({ commands: [{ id: 'symlink-gemini-cli' }] }, [
+        REFRESH_OP,
+      ]);
+      mockRefreshAiToolCommands.mockReturnValueOnce(refreshed);
+      mockPatchWorkspace.mockResolvedValueOnce({ devWorkspace: mockWorkspace });
+
+      await store.dispatch(startWorkspace(mockWorkspace));
+
+      expect(mockRemoveGeneratedPathEnv).toHaveBeenCalledWith(refreshed.workspace);
     });
 
     it('should patch workspace with template only when annotations are absent', async () => {
