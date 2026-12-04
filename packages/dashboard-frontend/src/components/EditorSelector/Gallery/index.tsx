@@ -15,12 +15,13 @@ import { Gallery } from '@patternfly/react-core';
 import React from 'react';
 
 import { EditorSelectorEntry } from '@/components/EditorSelector/Gallery/Entry';
+import { DEPRECATED_TAG, filterEditors } from '@/services/helpers/editor';
 import { che } from '@/services/models';
 
 export type Props = {
   defaultEditorId: string;
   editors: che.Plugin[];
-  currentArchitecture: Architecture;
+  currentArchitecture: Architecture | undefined;
   selectedEditorId: string | undefined;
   editorsVisibilityConfig: { showDeprecated: boolean; hideById: string[] } | undefined;
   onSelect: (editorId: string) => void;
@@ -45,7 +46,10 @@ export class EditorGallery extends React.PureComponent<Props, State> {
   }
 
   public componentDidUpdate(prevProps: Readonly<Props>): void {
-    if (prevProps.selectedEditorId !== this.props.selectedEditorId) {
+    if (
+      prevProps.selectedEditorId !== this.props.selectedEditorId ||
+      prevProps.currentArchitecture !== this.props.currentArchitecture
+    ) {
       this.init();
     }
   }
@@ -150,31 +154,7 @@ export class EditorGallery extends React.PureComponent<Props, State> {
 }
 
 const VERSION_PRIORITY: ReadonlyArray<string> = ['insiders', 'next', 'latest'];
-const DEPRECATED_TAG = 'Deprecated';
 const GROUP_PRIORITY = 'che-code';
-
-export function filterEditors(
-  editors: che.Plugin[],
-  currentArchitecture: Architecture,
-  editorsVisibilityConfig: { showDeprecated: boolean; hideById: string[] } | undefined,
-) {
-  return editors.filter(editor => {
-    if (!editor.arch || editor.arch.indexOf(currentArchitecture) === -1) {
-      return false; // Skip if editor does not support the current architecture
-    }
-
-    if (!editorsVisibilityConfig?.showDeprecated && editor.tags?.includes(DEPRECATED_TAG)) {
-      return false;
-    }
-
-    const hideById = editorsVisibilityConfig?.hideById || [];
-    if (hideById.includes(editor.id)) {
-      return false;
-    }
-
-    return true;
-  });
-}
 
 export function sortEditors(editors: che.Plugin[]) {
   if (editors.length === 0) {

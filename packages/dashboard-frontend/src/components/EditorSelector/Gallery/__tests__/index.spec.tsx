@@ -10,15 +10,12 @@
  *   Red Hat, Inc. - initial API and implementation
  */
 
+import { Architecture } from '@eclipse-che/common';
 import React from 'react';
 
-import {
-  EditorGallery,
-  filterEditors,
-  sortEditors,
-  sortEditorsNames,
-} from '@/components/EditorSelector/Gallery';
+import { EditorGallery, sortEditors, sortEditorsNames } from '@/components/EditorSelector/Gallery';
 import getComponentRenderer, { screen } from '@/services/__mocks__/getComponentRenderer';
+import { filterEditors } from '@/services/helpers/editor';
 import { che } from '@/services/models';
 
 jest.mock('@/components/EditorSelector/Gallery/Entry');
@@ -177,6 +174,19 @@ describe('EditorGallery', () => {
         expect(filteredIds).toEqual([
           'che-incubator/che-code/insiders',
           'che-incubator/che-code/latest',
+        ]);
+      });
+
+      test('skip the architecture check if the architecture is unknown', () => {
+        const filteredIds = filterEditors(editors, undefined, {
+          showDeprecated: false,
+          hideById: ['che-incubator/che-code/insiders'],
+        }).map(editor => editor.id);
+
+        expect(filteredIds).toEqual([
+          'che-incubator/che-code/latest',
+          'che-incubator/che-idea-server/latest',
+          'che-incubator/che-idea-server/next',
         ]);
       });
     });
@@ -418,6 +428,29 @@ describe('EditorGallery', () => {
       const nextSelectedEditor = screen.getAllByTestId('selected-editor-id')[0];
       expect(nextSelectedEditor).toHaveTextContent(selectedEditorId);
     });
+
+    test('should rerender when the architecture becomes known', () => {
+      const armEditor: che.Plugin = {
+        ...editors[0],
+        id: 'che-incubator/arm-only/latest',
+        name: 'arm-only',
+        version: 'latest',
+        arch: ['arm64'],
+      };
+      const allEditors = [...editors, armEditor];
+      const { renderComponent: renderWithArch } = getComponentRenderer(getComponentWithArch);
+
+      // an unknown architecture skips the architecture check
+      const { reRenderComponent } = renderWithArch(undefined, allEditors, armEditor.id);
+      expect(screen.getByTestId('arm-only latest')).toBeInTheDocument();
+      expect(mockOnSelect).toHaveBeenLastCalledWith(armEditor.id);
+
+      // x86_64 arrives - the arm64-only editor has to go, and the selection with it
+      reRenderComponent('x86_64', allEditors, armEditor.id);
+
+      expect(screen.queryByTestId('arm-only latest')).not.toBeInTheDocument();
+      expect(mockOnSelect).toHaveBeenLastCalledWith(editors[0].id);
+    });
   });
 });
 
@@ -433,6 +466,23 @@ function getComponent(
       currentArchitecture="x86_64"
       editors={editors}
       selectedEditorId={selectedId}
+      onSelect={mockOnSelect}
+    />
+  );
+}
+
+function getComponentWithArch(
+  arch: Architecture | undefined,
+  editors: che.Plugin[],
+  defaultId: string,
+) {
+  return (
+    <EditorGallery
+      editorsVisibilityConfig={undefined}
+      defaultEditorId={defaultId}
+      currentArchitecture={arch}
+      editors={editors}
+      selectedEditorId={undefined}
       onSelect={mockOnSelect}
     />
   );

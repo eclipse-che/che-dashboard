@@ -10,6 +10,7 @@
  *   Red Hat, Inc. - initial API and implementation
  */
 
+import { Architecture } from '@eclipse-che/common';
 import { dump } from 'js-yaml';
 
 import devfileApi from '@/services/devfileApi';
@@ -71,8 +72,54 @@ export type EditorGroup = {
 };
 
 const VERSION_PRIORITY: ReadonlyArray<string> = ['insiders', 'next', 'latest'];
-const DEPRECATED_TAG = 'Deprecated';
+export const DEPRECATED_TAG = 'Deprecated';
 const GROUP_PRIORITY = 'che-code';
+
+/**
+ * Keeps the editors a user is allowed to pick: supported on the current architecture, not
+ * deprecated, and not listed in `hideById` (the `CHE_HIDE_EDITORS_BY_ID` list).
+ *
+ * An unknown architecture skips the architecture check, so the administrator-defined rules
+ * still apply when the cluster configuration is unavailable.
+ */
+export function filterEditors(
+  editors: che.Plugin[],
+  currentArchitecture: Architecture | undefined,
+  editorsVisibilityConfig: { showDeprecated: boolean; hideById: string[] } | undefined,
+): che.Plugin[] {
+  return editors.filter(editor => {
+    if (currentArchitecture && !editor.arch?.includes(currentArchitecture)) {
+      return false;
+    }
+
+    if (!editorsVisibilityConfig?.showDeprecated && editor.tags?.includes(DEPRECATED_TAG)) {
+      return false;
+    }
+
+    return !editorsVisibilityConfig?.hideById?.includes(editor.id);
+  });
+}
+
+/**
+ * Tells whether the registry knows the editor but the visibility rules keep it out of the
+ * offered list. False for an editor the registry does not know at all - that is a custom one.
+ */
+export function isEditorFilteredOut(
+  editorId: string | undefined,
+  editors: che.Plugin[],
+  currentArchitecture: Architecture | undefined,
+  editorsVisibilityConfig: { showDeprecated: boolean; hideById: string[] } | undefined,
+): boolean {
+  if (editorId === undefined) {
+    return false;
+  }
+  const editor = editors.find(e => e.id === editorId);
+  if (editor === undefined) {
+    return false;
+  }
+
+  return filterEditors([editor], currentArchitecture, editorsVisibilityConfig).length === 0;
+}
 
 export function groupEditorsByName(editors: che.Plugin[]): EditorGroup[] {
   const sorted = [...editors].sort((a, b) => {

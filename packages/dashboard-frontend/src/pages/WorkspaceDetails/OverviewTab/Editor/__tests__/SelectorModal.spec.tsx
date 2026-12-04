@@ -50,12 +50,18 @@ const editors: che.Plugin[] = [
 const mockOnConfirm = jest.fn();
 const mockOnClose = jest.fn();
 
-function getComponent(isOpen: boolean, currentEditorId: string | undefined): React.ReactElement {
+function getComponent(
+  isOpen: boolean,
+  currentEditorId: string | undefined,
+  editorsOverride: che.Plugin[] = editors,
+  isCurrentEditorHidden = false,
+): React.ReactElement {
   return (
     <EditorSelectorModal
       isOpen={isOpen}
       currentEditorId={currentEditorId}
-      editors={editors}
+      isCurrentEditorHidden={isCurrentEditorHidden}
+      editors={editorsOverride}
       onConfirm={mockOnConfirm}
       onClose={mockOnClose}
     />
@@ -93,6 +99,12 @@ describe('EditorSelectorModal', () => {
 
   it('Save button is disabled when selection has not changed', () => {
     renderComponent(true, 'che-incubator/che-code/latest');
+    expect(screen.getByRole('button', { name: /Save/i })).toBeDisabled();
+  });
+
+  it('Save button is disabled when there are no editors to select', () => {
+    renderComponent(true, undefined, []);
+    expect(screen.getByText('No editors are available.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Save/i })).toBeDisabled();
   });
 
@@ -186,6 +198,38 @@ describe('EditorSelectorModal', () => {
     expect(screen.getByText('No editors match the filter.')).toBeInTheDocument();
   });
 
+  it('does not show the current editor when the rules no longer offer it', () => {
+    renderComponent(true, 'che-incubator/che-code/latest', [editors[2]], true);
+
+    // neither as a selectable radio nor as the raw id with a custom tag
+    expect(screen.queryByRole('radio', { name: /VS Code - Open Source/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('che-incubator/che-code/latest')).not.toBeInTheDocument();
+    expect(screen.queryByText('custom')).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /JetBrains IntelliJ IDEA/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Save/i })).toBeDisabled();
+  });
+
+  it('falls back to an offered version when the current one is filtered out', async () => {
+    // the group keeps only `latest`, while the workspace runs the filtered out `next`
+    renderComponent(true, 'che-incubator/che-code/next', [editors[0], editors[2]]);
+
+    expect(screen.getByRole('radio', { name: 'VS Code - Open Source latest' })).toBeChecked();
+    expect(screen.queryByText('next')).not.toBeInTheDocument();
+
+    // the fallback differs from the current editor, so it can be saved right away
+    const saveButton = screen.getByRole('button', { name: /Save/i });
+    expect(saveButton).not.toBeDisabled();
+    await userEvent.click(saveButton);
+    expect(mockOnConfirm).toHaveBeenCalledWith('che-incubator/che-code/latest');
+  });
+
+  it('keeps the current version when the group still offers it', () => {
+    renderComponent(true, 'che-incubator/che-code/insiders');
+
+    expect(screen.getByRole('radio', { name: /VS Code - Open Source insiders/i })).toBeChecked();
+    expect(screen.getByRole('button', { name: /Save/i })).toBeDisabled();
+  });
+
   it('shows a custom label when currentEditorId does not match any known editor', () => {
     renderComponent(true, 'custom-publisher/my-editor/dev');
     expect(screen.getByText('custom-publisher/my-editor/dev')).toBeInTheDocument();
@@ -205,6 +249,7 @@ describe('EditorSelectorModal', () => {
         <EditorSelectorModal
           isOpen={isOpen}
           currentEditorId={currentEditorId}
+          isCurrentEditorHidden={false}
           editors={editorsInsidersFirst}
           onConfirm={mockOnConfirm}
           onClose={mockOnClose}

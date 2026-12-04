@@ -38,9 +38,10 @@ export const selectDashboardFavicon = createSelector(
   state => state.clusterConfig.dashboardFavicon,
 );
 
+// undefined until the cluster configuration is fetched, and for good if that request fails
 export const selectCurrentArchitecture = createSelector(
   selectState,
-  state => state.clusterConfig.currentArchitecture as Architecture,
+  (state): Architecture | undefined => state.clusterConfig.currentArchitecture,
 );
 
 export const selectGithubDeviceAuthEnabled = createSelector(
