@@ -13,6 +13,15 @@
 import '@testing-library/jest-dom';
 
 import React from 'react';
+import { TextDecoder, TextEncoder } from 'util';
+
+// react-router v7 reads TextEncoder at module scope, but the jsdom test
+// environment does not expose the Web Encoding globals. Node ships both in
+// `util`, so install them before any test module is evaluated. Object.assign
+// sidesteps the structural mismatch between Node's classes and lib.dom's.
+if (typeof globalThis.TextEncoder === 'undefined') {
+  Object.assign(globalThis, { TextEncoder, TextDecoder });
+}
 
 // PatternFly 6 Table's Th.tsx reads ref.current.offsetWidth inside a useEffect.
 // In JSDOM all layout properties are 0 and in react-test-renderer ref.current is
