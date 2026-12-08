@@ -172,21 +172,33 @@ function buildPostStartCommandLine(tool: api.AiToolDefinition): string {
   const slug = getToolSlug(tool);
 
   const exportLine = 'export PATH="/injected-tools/bin:$PATH"';
-  const pathSetup =
+  // rc files only cover interactive shells.
+  const rcSetup =
     `for rc in "$HOME/.bashrc" "$HOME/.profile"; do ` +
     `grep -q injected-tools "$rc" 2>/dev/null || echo '${exportLine}' >> "$rc" 2>/dev/null; ` +
     `done; true`;
+  // ...so also link into ~/.local/bin, which the image puts on PATH for every process.
+  // That is what makes the tool resolvable from an extension or a devfile exec command,
+  // not just from a terminal. Best-effort: $HOME may be read-only.
+  // Never overwrite what is already there. A binary the user installed themselves would be
+  // clobbered by `ln -sf` and cleanup could not put it back, so only create when absent.
+  const localBin = `"$HOME/.local/bin/${binary}"`;
+  const localBinLink =
+    `{ mkdir -p "$HOME/.local/bin" && ` +
+    `{ test -e ${localBin} || test -L ${localBin} || ` +
+    `ln -s /injected-tools/bin/${binary} ${localBin}; }; true; } 2>/dev/null`;
+  const pathSetup = `${rcSetup}; ${localBinLink}; true`;
 
   let mainCmd: string;
   if (pattern === 'init') {
     // Binary already at /injected-tools/bin/<binary>, just ensure PATH
     mainCmd = pathSetup;
   } else {
-    // Symlink bundle binary (and bundled node if present) into /injected-tools/bin/
+    // Symlink bundle binary into /injected-tools/bin/.
+    // Bundled dependencies (e.g. node) stay internal — exposing them shadows system binaries.
     const bundleDir = `/injected-tools/${slug}/bin`;
     const symlinkTarget = `${bundleDir}/${binary}`;
-    const nodeSymlink = `test -f ${bundleDir}/node && ln -sf ${bundleDir}/node /injected-tools/bin/node; true`;
-    mainCmd = `mkdir -p /injected-tools/bin && ln -sf ${symlinkTarget} /injected-tools/bin/${binary} && ${nodeSymlink} && ${pathSetup}`;
+    mainCmd = `mkdir -p /injected-tools/bin && ln -sf ${symlinkTarget} /injected-tools/bin/${binary} && ${pathSetup}`;
   }
 
   // SECURITY NOTE: setupCommand is sourced from an admin-managed ConfigMap.
@@ -209,6 +221,12 @@ function buildCleanupCommandLine(tool: api.AiToolDefinition): string {
   const parts: string[] = [];
   parts.push(`rm -f /injected-tools/bin/${binary}`);
   parts.push(`rm -f /injected-tools/bin/${binary}-bin`);
+  // Drop our ~/.local/bin link too, but only if it still points at the tool we injected —
+  // never touch a binary the user installed there themselves.
+  parts.push(
+    `{ test "$(readlink "$HOME/.local/bin/${binary}" 2>/dev/null)" = /injected-tools/bin/${binary} && ` +
+      `rm -f "$HOME/.local/bin/${binary}"; true; }`,
+  );
   if (pattern === 'bundle') {
     parts.push(`rm -rf /injected-tools/${slug}`);
   }
@@ -328,6 +346,7 @@ export function addAiToolToWorkspace(
     const editorComp = template.components.find(c => c.name === editorName) as
       | {
           name: string;
+          attributes?: Record<string, unknown>;
           container?: {
             volumeMounts?: Array<{ name: string; path: string }>;
             env?: Array<{ name: string; value: string }>;
@@ -340,21 +359,14 @@ export function addAiToolToWorkspace(
         editorComp.container.volumeMounts.push({ name: 'injected-tools', path: '/injected-tools' });
       }
 
-      // Prepend /injected-tools/bin to PATH at the container env level
-      editorComp.container.env = editorComp.container.env ?? [];
-      const pathEntry = editorComp.container.env.find(e => e.name === 'PATH');
-      if (pathEntry) {
-        if (!pathEntry.value.includes('/injected-tools/bin')) {
-          pathEntry.value = `/injected-tools/bin:${pathEntry.value}`;
-        }
-      } else {
-        // $(PATH) substitution cannot be used here — it is resolved by the operator
-        // after container startup, causing entrypoint failures. The fallback value
-        // matches the default PATH of the che-code editor image.
-        editorComp.container.env.push({
-          name: 'PATH',
-          value: '/injected-tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-        });
+      // Only prepend to a PATH the devfile already declares — never synthesise one.
+      // A container `env` PATH replaces the image's `ENV PATH` instead of extending it
+      // (and `$(PATH)` does not expand against the image), so synthesising one drops
+      // everything the image contributed: go, cargo, gcloud and friends on UDI.
+      // Without a declared PATH the postStart command handles it additively instead.
+      const pathEntry = editorComp.container.env?.find(e => e.name === 'PATH');
+      if (pathEntry && !pathEntry.value.includes('/injected-tools/bin')) {
+        pathEntry.value = `/injected-tools/bin:${pathEntry.value}`;
       }
     }
   }
