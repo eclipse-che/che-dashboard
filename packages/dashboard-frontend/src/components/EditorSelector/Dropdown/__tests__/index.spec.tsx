@@ -15,12 +15,12 @@ import React from 'react';
 
 import {
   EditorDropdown,
-  filterEditors,
   Props,
   sortEditors,
   sortEditorsNames,
 } from '@/components/EditorSelector/Dropdown';
 import getComponentRenderer, { screen, within } from '@/services/__mocks__/getComponentRenderer';
+import { filterEditors } from '@/services/helpers/editor';
 import { che } from '@/services/models';
 
 const mockOnSelect = jest.fn();
@@ -673,6 +673,19 @@ describe('EditorDropdown', () => {
         expect(filteredIds).toEqual([
           'che-incubator/che-code/insiders',
           'che-incubator/che-code/latest',
+        ]);
+      });
+
+      test('skip the architecture check if the architecture is unknown', () => {
+        const filteredIds = filterEditors(editors, undefined, {
+          showDeprecated: false,
+          hideById: ['che-incubator/che-code/insiders'],
+        }).map(editor => editor.id);
+
+        expect(filteredIds).toEqual([
+          'che-incubator/che-code/latest',
+          'che-incubator/che-idea-server/latest',
+          'che-incubator/che-idea-server/next',
         ]);
       });
     });

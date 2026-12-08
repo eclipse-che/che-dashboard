@@ -37,12 +37,13 @@ import { DocsLink } from '@/components/EditorSelector/DocsLink';
 import styles from '@/components/EditorSelector/Dropdown/index.module.css';
 import { Spacer } from '@/components/Spacer';
 import { TagLabel } from '@/components/TagLabel';
+import { DEPRECATED_TAG, filterEditors } from '@/services/helpers/editor';
 import { che } from '@/services/models';
 
 export type Props = {
   defaultEditorId: string;
   editors: che.Plugin[];
-  currentArchitecture: Architecture;
+  currentArchitecture: Architecture | undefined;
   selectedEditorId: string | undefined;
   editorsVisibilityConfig: { showDeprecated: boolean; hideById: string[] } | undefined;
   onSelect: (editorId: string) => void;
@@ -65,7 +66,6 @@ export type State = {
 
 const FIELD_ID = 'editor-selector';
 const VERSION_PRIORITY: ReadonlyArray<string> = ['insiders', 'next', 'latest'];
-const DEPRECATED_TAG = 'Deprecated';
 const GROUP_PRIORITY = 'che-code';
 const ALLOWED_TAGS = ['Tech Preview', 'Deprecated'];
 
@@ -518,29 +518,6 @@ export class EditorDropdown extends React.PureComponent<Props, State> {
       </div>
     );
   }
-}
-
-export function filterEditors(
-  editors: che.Plugin[],
-  currentArchitecture: Architecture,
-  editorsVisibilityConfig: { showDeprecated: boolean; hideById: string[] } | undefined,
-) {
-  return editors.filter(editor => {
-    if (!editor.arch || editor.arch.indexOf(currentArchitecture) === -1) {
-      return false;
-    }
-
-    if (!editorsVisibilityConfig?.showDeprecated && editor.tags?.includes(DEPRECATED_TAG)) {
-      return false;
-    }
-
-    const hideById = editorsVisibilityConfig?.hideById || [];
-    if (hideById.includes(editor.id)) {
-      return false;
-    }
-
-    return true;
-  });
 }
 
 export function sortEditors(editors: che.Plugin[]) {
