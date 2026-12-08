@@ -7,7 +7,6 @@ This file contains a manual contribution to .deps/dev.md and it's needed because
 | `@commitlint/config-conventional@21.0.2` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@commitlint/config-conventional/21.0.2) |
 | `baseline-browser-mapping@2.11.14` | transitive dependency |
 | `find-my-way@9.9.0` | transitive dependency |
-| `undici@7.30.1` | transitive dependency |
 | `handlebars@4.7.10` | transitive dependency |
 | `joi@17.13.9` | transitive dependency |
 | `follow-redirects@1.16.2` | transitive dependency |
@@ -19,3 +18,4 @@ This file contains a manual contribution to .deps/dev.md and it's needed because
 | `fast-content-type-parse@4.0.1` | transitive dependency |
 | `ws@8.23.1` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/ws/8.23.1) |
 | `tar@8.1.2` | transitive dependency |
+| `undici@7.30.5` | transitive dependency |
