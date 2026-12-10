@@ -312,6 +312,19 @@ function buildCleanupCommandLine(tool: api.AiToolDefinition): string {
   return `nohup sh -c '${parts.join(' && ')}' >/dev/null 2>&1 &`;
 }
 
+export type AddAiToolOptions = {
+  /**
+   * Set when the spec being patched is a devfile that has not been created yet.
+   *
+   * Only the creation caller knows that, and only it can vouch for the PATH: anything the
+   * container declares at that point came from the devfile author. Without the flag a PATH
+   * that already carries `/injected-tools/bin` is left unmarked, because on an existing
+   * workspace that prefix is just as likely to be one an old dashboard generated — and that
+   * one has to stay migratable.
+   */
+  freshDevfile?: boolean;
+};
+
 /**
  * Returns a cloned DevWorkspace spec with the given AI tool injector added.
  *
@@ -325,6 +338,7 @@ export function addAiToolToWorkspace(
   toolId: string,
   allTools: api.AiToolDefinition[],
   tag?: string,
+  options?: AddAiToolOptions,
 ): devfileApi.DevWorkspace {
   const tool =
     (tag ? allTools.find(t => t.providerId === toolId && t.tag === tag) : undefined) ??
@@ -443,17 +457,24 @@ export function addAiToolToWorkspace(
       // everything the image contributed: go, cargo, gcloud and friends on UDI.
       // Without a declared PATH the postStart command handles it additively instead.
       const pathEntry = editorComp.container.env?.find(e => e.name === 'PATH');
-      if (pathEntry && !pathEntry.value.includes('/injected-tools/bin')) {
+      if (pathEntry) {
+        const alreadyPrefixed = pathEntry.value.includes('/injected-tools/bin');
         // Mark it as the author's before we touch it. A devfile PATH of the bare default
         // becomes byte-identical to the value old dashboards generated, so the marker is
         // the only way removeGeneratedPathEnv can tell them apart.
-        // Only unprefixed values are marked: one that already carries the prefix is either
-        // ours (and must stay migratable) or was marked when the first tool was added.
-        editorComp.attributes = {
-          ...editorComp.attributes,
-          [DEVFILE_AUTHORED_PATH_ATTRIBUTE]: true,
-        };
-        pathEntry.value = `/injected-tools/bin:${pathEntry.value}`;
+        // On an existing workspace only unprefixed values are marked: one that already
+        // carries the prefix is either ours (and must stay migratable) or was marked when
+        // the first tool was added. On a fresh devfile there is no such ambiguity — nothing
+        // has generated a PATH yet, so whatever is declared is the author's either way.
+        if (!alreadyPrefixed || options?.freshDevfile === true) {
+          editorComp.attributes = {
+            ...editorComp.attributes,
+            [DEVFILE_AUTHORED_PATH_ATTRIBUTE]: true,
+          };
+        }
+        if (!alreadyPrefixed) {
+          pathEntry.value = `/injected-tools/bin:${pathEntry.value}`;
+        }
       }
     }
   }
@@ -606,6 +627,28 @@ function isRecognizedToolImage(
 }
 
 /**
+ * Infers the install pattern a workspace was actually created with, from the persisted
+ * injector args rather than from today's registry.
+ *
+ * The two generators are easy to tell apart: `init` copies a single binary out of
+ * `/usr/local/bin`, `bundle` copies a whole tree out of `/opt/<slug>`. Anything else —
+ * a hand-edited or much older injector — returns undefined, and callers then leave the
+ * component alone rather than act on a guess.
+ */
+function getPersistedInstallPattern(comp: {
+  container?: { args?: string[] };
+}): api.AiToolDefinition['pattern'] | undefined {
+  const args = comp.container?.args?.join(' ') ?? '';
+  if (args.includes('cp -a /opt/')) {
+    return 'bundle';
+  }
+  if (args.includes('cp /usr/local/bin/')) {
+    return 'init';
+  }
+  return undefined;
+}
+
+/**
  * True when some injector image matches more than one registry entry.
  *
  * The registry ships OpenCode twice behind one image (init vs bundle), normally split by
@@ -652,7 +695,7 @@ export function refreshAiToolCommands(
   const components = (template.components ?? []) as Array<{
     name?: string;
     attributes?: Record<string, unknown>;
-    container?: { image?: string };
+    container?: { image?: string; args?: string[] };
   }>;
   const commands = (template.commands ?? []) as Array<{
     id?: string;
@@ -674,6 +717,16 @@ export function refreshAiToolCommands(
       // pattern. Leave it alone rather than guess.
       continue;
     }
+
+    // The command and the installer have to describe the same pattern. If the registry now
+    // serves `bundle` for an image a workspace installed with `init`, rewriting the command
+    // alone would point it at a bundle tree the persisted init container never copies.
+    // Leave it to updateOutdatedAiTools, which replaces both together.
+    const persistedPattern = getPersistedInstallPattern(comp);
+    if (persistedPattern !== undefined && persistedPattern !== matches[0].pattern) {
+      continue;
+    }
+
     expected.set(getToolSlug(matches[0]), buildPostStartCommandLine(matches[0]));
   }
 
@@ -1021,7 +1074,8 @@ export function sanitizeStaleAiTools(
 
 /**
  * Updates admin-manageable AI tool components whose injector image is recognized
- * (same image name without tag) but outdated (different tag from the registry).
+ * (same image name without tag) but outdated (different tag from the registry), or whose
+ * persisted install pattern no longer matches what the registry serves for that image.
  *
  * For each outdated component the tool is removed and re-added using the
  * current registry definition, which updates the injector image, commands,
@@ -1039,7 +1093,7 @@ export function updateOutdatedAiTools(
   const components = (devWorkspace.spec.template.components ?? []) as Array<{
     name?: string;
     attributes?: Record<string, unknown>;
-    container?: { image?: string };
+    container?: { image?: string; args?: string[] };
   }>;
 
   // Collect providerIds of outdated injectors
@@ -1059,8 +1113,18 @@ export function updateOutdatedAiTools(
       continue;
     }
 
-    // If any matching tool has the exact same full image, this component is up-to-date
-    if (matchingTools.some(t => t.injectorImage === image)) {
+    // Up-to-date means the same full image *and* the same install pattern. An image can
+    // switch from `init` to `bundle` between releases, and then the persisted init
+    // container no longer lays down what the postStart command expects to link — so the
+    // pair has to be regenerated even though the image string did not move.
+    const persistedPattern = getPersistedInstallPattern(comp);
+    if (
+      matchingTools.some(
+        t =>
+          t.injectorImage === image &&
+          (persistedPattern === undefined || t.pattern === persistedPattern),
+      )
+    ) {
       continue;
     }
 

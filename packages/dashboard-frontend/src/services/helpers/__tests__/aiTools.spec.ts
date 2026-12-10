@@ -78,6 +78,43 @@ const STALE_NODE_CLEANUP =
   '{ case "$(readlink /injected-tools/bin/node 2>/dev/null)" in ' +
   '/injected-tools/*) rm -f /injected-tools/bin/node;; esac; true; }';
 
+/** The registry serving `bundle` for the image OpenCode was installed from as `init`. */
+const OPENCODE_BUNDLE_ONLY: api.AiToolDefinition[] = [
+  CLAUDE_TOOL,
+  { ...OPENCODE_TOOL, pattern: 'bundle' },
+  GEMINI_TOOL,
+];
+
+/**
+ * An OpenCode workspace carrying the args the `init` generator writes — the single-binary
+ * copy out of /usr/local/bin, which is how the persisted install pattern is recognized.
+ */
+function buildPatternMismatchWorkspace() {
+  return buildWorkspaceWithComponents(
+    [
+      { name: 'editor', container: { image: 'che-code:latest' } },
+      {
+        name: 'opencode-injector',
+        attributes: { [ADMIN_MANAGEABLE_ATTRIBUTE]: true },
+        container: {
+          image: OPENCODE_TOOL.injectorImage,
+          command: ['/bin/sh'],
+          args: [
+            '-c',
+            'rm -f /injected-tools/bin/opencode /injected-tools/bin/opencode-bin 2>/dev/null; ' +
+              'mkdir -p /injected-tools/bin && cp /usr/local/bin/opencode /injected-tools/bin/opencode',
+          ],
+        },
+      },
+    ],
+    [
+      { id: 'install-opencode', apply: { component: 'opencode-injector' } },
+      { id: 'symlink-opencode', exec: { component: 'editor', commandLine: 'stale command line' } },
+    ],
+    { preStart: ['install-opencode'], postStart: ['symlink-opencode'] },
+  );
+}
+
 function buildWorkspaceWithComponents(
   components: Array<Record<string, unknown>>,
   commands?: Array<Record<string, unknown>>,
@@ -1667,6 +1704,34 @@ describe('aiTools', () => {
       ) as { container?: { image?: string } } | undefined;
       expect(injector!.container!.image).toBe('quay.io/example/claude-code:3.21');
     });
+
+    it('should regenerate installer and command when the install pattern changed', () => {
+      // Same image, different pattern: the registry now ships OpenCode as a bundle. The
+      // image string alone says "up to date", but the persisted init container copies a
+      // single binary where the bundle command expects a tree. Both have to move.
+      const workspace = buildPatternMismatchWorkspace();
+
+      const result = updateOutdatedAiTools(workspace.ref, OPENCODE_BUNDLE_ONLY);
+      expect(result).not.toBeNull();
+
+      const injector = result!.spec.template.components?.find(
+        c => c.name === 'opencode-injector',
+      ) as { container?: { args?: string[] } } | undefined;
+      expect(injector!.container!.args!.join(' ')).toContain('cp -a /opt/opencode/.');
+
+      const symlinkCmd = result!.spec.template.commands?.find(
+        (c: { id?: string }) => c.id === 'symlink-opencode',
+      ) as { exec?: { commandLine?: string } } | undefined;
+      expect(symlinkCmd?.exec?.commandLine).toContain(
+        'ln -sf /injected-tools/opencode/bin/opencode /injected-tools/bin/opencode',
+      );
+    });
+
+    it('should leave a workspace alone when image and install pattern both match', () => {
+      const workspace = buildPatternMismatchWorkspace();
+
+      expect(updateOutdatedAiTools(workspace.ref, ALL_TOOLS)).toBeNull();
+    });
   });
 
   describe('refreshAiToolCommands', () => {
@@ -1846,6 +1911,20 @@ describe('aiTools', () => {
         (c: { id?: string }) => c.id === 'build',
       ) as { exec?: { commandLine?: string } } | undefined;
       expect(build?.exec?.commandLine).toBe('make build');
+    });
+
+    it('should not rewrite a command whose persisted installer uses the other pattern', () => {
+      // The registry can move an image from `init` to `bundle`. The persisted init
+      // container still copies a single binary into /injected-tools/bin, so a bundle
+      // command would link to a tree nothing ever laid down. updateOutdatedAiTools
+      // replaces installer and command together; this pass must not jump the gun.
+      const workspace = buildPatternMismatchWorkspace();
+
+      expect(refreshAiToolCommands(workspace.ref, OPENCODE_BUNDLE_ONLY)).toBeNull();
+
+      // With the registry still serving the pattern the workspace was built with, the
+      // command is refreshed as usual.
+      expect(refreshAiToolCommands(workspace.ref, ALL_TOOLS)).not.toBeNull();
     });
   });
 
@@ -2065,6 +2144,30 @@ describe('aiTools', () => {
 
       expect(editor.attributes?.[DEVFILE_AUTHORED_PATH_ATTRIBUTE]).toBeUndefined();
       expect(removeGeneratedPathEnv(patched)).not.toBeNull();
+    });
+
+    it('should mark a fresh devfile PATH that already carries the injected-tools prefix', () => {
+      // A devfile can declare exactly the value old dashboards generated, prefix and all.
+      // Only the creation caller knows nothing has generated a PATH yet, so it is the one
+      // chance to record authorship — otherwise the first start would drop the author's
+      // PATH as if the dashboard had written it.
+      const workspace = buildEditor([{ name: 'PATH', value: LEGACY_GENERATED_PATH_VALUE }]);
+
+      const patched = addAiToolToWorkspace(
+        workspace.ref,
+        'anthropic/claude',
+        ALL_TOOLS,
+        undefined,
+        { freshDevfile: true },
+      );
+      const editor = patched.spec.template.components?.find(
+        (c: { name?: string }) => c.name === 'editor',
+      ) as { attributes?: Record<string, unknown>; container?: { env?: Array<{ value: string }> } };
+
+      expect(editor.attributes?.[DEVFILE_AUTHORED_PATH_ATTRIBUTE]).toBe(true);
+      // Marked, not prefixed twice.
+      expect(editor.container?.env?.[0].value).toBe(LEGACY_GENERATED_PATH_VALUE);
+      expect(removeGeneratedPathEnv(patched)).toBeNull();
     });
   });
 

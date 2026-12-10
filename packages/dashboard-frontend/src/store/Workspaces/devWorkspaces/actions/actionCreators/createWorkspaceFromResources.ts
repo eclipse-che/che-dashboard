@@ -60,7 +60,13 @@ export const createWorkspaceFromResources =
         const aiTools = selectAiTools(state);
         if (aiTools.length > 0) {
           for (const providerId of params.aiProviders) {
-            devWorkspace = addAiToolToWorkspace(devWorkspace, providerId, aiTools);
+            // freshDevfile: the spec has not been created yet, so a PATH on the editor
+            // container can only be one the devfile author declared. Recording that here
+            // is the only chance — on the next start it is indistinguishable from the one
+            // older dashboards generated, and the migration would drop it.
+            devWorkspace = addAiToolToWorkspace(devWorkspace, providerId, aiTools, undefined, {
+              freshDevfile: true,
+            });
           }
         }
       }
