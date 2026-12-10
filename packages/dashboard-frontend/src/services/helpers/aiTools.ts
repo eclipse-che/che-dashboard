@@ -200,6 +200,22 @@ function findEditorComponentName(
 }
 
 /**
+ * Removes the `node` symlink a pre-fix bundle injection left in `/injected-tools/bin`.
+ *
+ * Only a link into `/injected-tools` is ever removed. A devfile can mount its own
+ * `injected-tools` volume and put a `node` link to, say, `/opt/workspace-node/bin/node`
+ * there; `test -L` alone would delete it. `readlink` on anything that is not a symlink
+ * prints nothing, so a real binary never matches either. A dangling link to a bundle dir
+ * we already deleted still matches its target prefix and goes.
+ */
+function buildStaleNodeCleanup(): string {
+  return (
+    `{ case "$(readlink /injected-tools/bin/node 2>/dev/null)" in ` +
+    `/injected-tools/*) rm -f /injected-tools/bin/node;; esac; true; }`
+  );
+}
+
+/**
  * Builds the postStart command line that sets up PATH and (for bundle tools) a symlink.
  *
  * init pattern:   binary is already at /injected-tools/bin/<binary> — no symlink needed.
@@ -225,7 +241,18 @@ function buildPostStartCommandLine(tool: api.AiToolDefinition): string {
     `{ mkdir -p "$HOME/.local/bin" && ` +
     `{ test -e ${localBin} || test -L ${localBin} || ` +
     `ln -s /injected-tools/bin/${binary} ${localBin}; }; true; } 2>/dev/null`;
-  const pathSetup = `${rcSetup}; ${localBinLink}; true`;
+  // UDI and the other stock images put ~/.local/bin on PATH, but a custom image need not.
+  // Probe the container PATH rather than assume: if neither /injected-tools/bin nor
+  // ~/.local/bin is on it, fall back to the first writable directory that is, so the tool
+  // still resolves from a non-interactive exec. Same never-overwrite rule as above.
+  const fallbackLink =
+    `{ case ":$PATH:" in *:/injected-tools/bin:*|*:"$HOME/.local/bin":*) ;; *) ` +
+    `( IFS=:; for d in $PATH; do ` +
+    `test -d "$d" && test -w "$d" && ` +
+    `{ test -e "$d/${binary}" || test -L "$d/${binary}" || ` +
+    `ln -s /injected-tools/bin/${binary} "$d/${binary}"; } && break; ` +
+    `done ); ;; esac; true; } 2>/dev/null`;
+  const pathSetup = `${rcSetup}; ${localBinLink}; ${fallbackLink}; true`;
 
   let mainCmd: string;
   if (pattern === 'init') {
@@ -238,8 +265,7 @@ function buildPostStartCommandLine(tool: api.AiToolDefinition): string {
     const symlinkTarget = `${bundleDir}/${binary}`;
     // /injected-tools is persistent, so pre-fix workspaces still carry the old `node`
     // symlink. Drop it on start or it shadows the workspace runtime forever.
-    // test -L means only a symlink can ever be removed, never a real binary.
-    const staleNodeCleanup = `{ test -L /injected-tools/bin/node && rm -f /injected-tools/bin/node; true; }`;
+    const staleNodeCleanup = buildStaleNodeCleanup();
     mainCmd = `mkdir -p /injected-tools/bin && ${staleNodeCleanup} && ln -sf ${symlinkTarget} /injected-tools/bin/${binary} && ${pathSetup}`;
   }
 
@@ -269,11 +295,18 @@ function buildCleanupCommandLine(tool: api.AiToolDefinition): string {
     `{ test "$(readlink "$HOME/.local/bin/${binary}" 2>/dev/null)" = /injected-tools/bin/${binary} && ` +
       `rm -f "$HOME/.local/bin/${binary}"; true; }`,
   );
+  // And the PATH fallback link, wherever setup decided to put it. Same rule: only a link
+  // that still points at our binary.
+  parts.push(
+    `{ ( IFS=:; for d in $PATH; do ` +
+      `test "$(readlink "$d/${binary}" 2>/dev/null)" = /injected-tools/bin/${binary} && ` +
+      `rm -f "$d/${binary}"; done ); true; }`,
+  );
   if (pattern === 'bundle') {
     parts.push(`rm -rf /injected-tools/${slug}`);
     // Pre-fix workspaces still have `node` on the persistent volume; removing the bundle
     // dir would leave it dangling in PATH.
-    parts.push(`{ test -L /injected-tools/bin/node && rm -f /injected-tools/bin/node; true; }`);
+    parts.push(buildStaleNodeCleanup());
   }
   // Run in background so it never blocks workspace startup
   return `nohup sh -c '${parts.join(' && ')}' >/dev/null 2>&1 &`;

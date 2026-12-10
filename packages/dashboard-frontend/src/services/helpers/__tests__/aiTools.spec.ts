@@ -73,6 +73,11 @@ const GEMINI_TOOL: api.AiToolDefinition = {
 
 const ALL_TOOLS = [CLAUDE_TOOL, OPENCODE_TOOL, GEMINI_TOOL];
 
+/** The node-symlink cleanup both the setup and the cleanup command carry. */
+const STALE_NODE_CLEANUP =
+  '{ case "$(readlink /injected-tools/bin/node 2>/dev/null)" in ' +
+  '/injected-tools/*) rm -f /injected-tools/bin/node;; esac; true; }';
+
 function buildWorkspaceWithComponents(
   components: Array<Record<string, unknown>>,
   commands?: Array<Record<string, unknown>>,
@@ -605,9 +610,7 @@ describe('aiTools', () => {
       const symlinkCmd = patched.spec.template.commands?.find(
         (c: { id?: string }) => c.id === 'symlink-gemini-cli',
       ) as { exec?: { commandLine?: string } } | undefined;
-      expect(symlinkCmd?.exec?.commandLine).toContain(
-        'test -L /injected-tools/bin/node && rm -f /injected-tools/bin/node',
-      );
+      expect(symlinkCmd?.exec?.commandLine).toContain(STALE_NODE_CLEANUP);
     });
 
     it('should drop a stale node symlink when a bundle tool is removed', () => {
@@ -620,8 +623,67 @@ describe('aiTools', () => {
       const cleanupCmd = removed?.spec.template.commands?.find(
         (c: { id?: string }) => c.id === 'cleanup-gemini-cli',
       ) as { exec?: { commandLine?: string } } | undefined;
+      expect(cleanupCmd?.exec?.commandLine).toContain(STALE_NODE_CLEANUP);
+    });
+
+    it('should drop a node symlink only when it points into /injected-tools', () => {
+      // A devfile may mount its own injected-tools volume and put a node link to, say,
+      // /opt/workspace-node/bin/node there. `test -L` alone would delete it, so the
+      // target is matched instead — which still catches a dangling link to a bundle dir.
+      const workspace = buildWorkspaceWithComponents([
+        { name: 'editor', container: { image: 'che-code:latest' } },
+      ]);
+
+      const patched = addAiToolToWorkspace(workspace, 'google/gemini', ALL_TOOLS);
+      const symlinkCmd = patched.spec.template.commands?.find(
+        (c: { id?: string }) => c.id === 'symlink-gemini-cli',
+      ) as { exec?: { commandLine?: string } } | undefined;
+
+      expect(symlinkCmd?.exec?.commandLine).not.toContain('test -L /injected-tools/bin/node');
+      expect(symlinkCmd?.exec?.commandLine).toContain(
+        'case "$(readlink /injected-tools/bin/node 2>/dev/null)" in /injected-tools/*)',
+      );
+    });
+
+    it('should link into a writable PATH directory when ~/.local/bin is not on PATH', () => {
+      // UDI puts ~/.local/bin on PATH, a custom image need not. Probe rather than assume,
+      // or the tool is unresolvable from a non-interactive exec once the container PATH
+      // is no longer synthesised. Skipped when /injected-tools/bin is already on PATH —
+      // linking there would make the binary a symlink to itself.
+      const workspace = buildWorkspaceWithComponents([
+        { name: 'editor', container: { image: 'che-code:latest' } },
+      ]);
+
+      const patched = addAiToolToWorkspace(workspace, 'google/gemini', ALL_TOOLS);
+      const symlinkCmd = patched.spec.template.commands?.find(
+        (c: { id?: string }) => c.id === 'symlink-gemini-cli',
+      ) as { exec?: { commandLine?: string } } | undefined;
+
+      expect(symlinkCmd?.exec?.commandLine).toContain(
+        'case ":$PATH:" in *:/injected-tools/bin:*|*:"$HOME/.local/bin":*) ;; *)',
+      );
+      // Same never-overwrite rule as the ~/.local/bin link.
+      expect(symlinkCmd?.exec?.commandLine).toContain(
+        'test -d "$d" && test -w "$d" && { test -e "$d/gemini" || test -L "$d/gemini" || ' +
+          'ln -s /injected-tools/bin/gemini "$d/gemini"; } && break',
+      );
+    });
+
+    it('should remove the PATH fallback link when the tool is removed', () => {
+      const workspace = buildWorkspaceWithComponents([
+        { name: 'editor', container: { image: 'che-code:latest' } },
+      ]);
+
+      const patched = addAiToolToWorkspace(workspace, 'google/gemini', ALL_TOOLS);
+      const removed = removeAiToolFromWorkspace(patched, 'google/gemini', ALL_TOOLS);
+      const cleanupCmd = removed?.spec.template.commands?.find(
+        (c: { id?: string }) => c.id === 'cleanup-gemini-cli',
+      ) as { exec?: { commandLine?: string } } | undefined;
+
+      // Only a link that still points at our binary, wherever setup decided to put it.
       expect(cleanupCmd?.exec?.commandLine).toContain(
-        'test -L /injected-tools/bin/node && rm -f /injected-tools/bin/node',
+        'for d in $PATH; do test "$(readlink "$d/gemini" 2>/dev/null)" = ' +
+          '/injected-tools/bin/gemini && rm -f "$d/gemini"; done',
       );
     });
 
@@ -1656,9 +1718,7 @@ describe('aiTools', () => {
         (c: { id?: string }) => c.id === 'symlink-gemini-cli',
       ) as { exec?: { commandLine?: string } } | undefined;
       expect(cmd?.exec?.commandLine).not.toMatch(/ln -sf \S+ \/injected-tools\/bin\/node/);
-      expect(cmd?.exec?.commandLine).toContain(
-        'test -L /injected-tools/bin/node && rm -f /injected-tools/bin/node',
-      );
+      expect(cmd?.exec?.commandLine).toContain(STALE_NODE_CLEANUP);
     });
 
     it('should report a targeted op for the rewritten command only', () => {
