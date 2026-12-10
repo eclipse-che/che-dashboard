@@ -35,6 +35,44 @@ export const ADMIN_MANAGEABLE_ATTRIBUTE = 'che.eclipse.org/admin-manageable';
 export const PENDING_CLEANUP_ANNOTATION = 'che.eclipse.org/pending-ai-cleanup';
 
 /**
+ * The PATH older dashboards wrote onto the editor container when the devfile declared none.
+ *
+ * Kept only so we can recognize and undo it: a container `env` PATH replaces the image's
+ * `ENV PATH` rather than extending it, which dropped go, cargo, gcloud and the rest on UDI.
+ * Nothing generates it any more — see `removeGeneratedPathEnv`.
+ */
+export const LEGACY_GENERATED_PATH_VALUE =
+  '/injected-tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+
+/**
+ * Marks a container whose PATH came from the devfile and we only prepended to.
+ *
+ * A devfile declaring the bare default turns into `LEGACY_GENERATED_PATH_VALUE` once we
+ * prepend, so the value alone cannot tell the two apart. `removeGeneratedPathEnv` skips
+ * anything carrying this attribute.
+ */
+export const DEVFILE_AUTHORED_PATH_ATTRIBUTE = 'che.eclipse.org/devfile-authored-path';
+
+/** The same value without the injected-tools entry — i.e. a bare default PATH. */
+const DEFAULT_PATH_WITHOUT_INJECTED_TOOLS = LEGACY_GENERATED_PATH_VALUE.replace(
+  '/injected-tools/bin:',
+  '',
+);
+
+/**
+ * A spec change plus the minimal JSON Patch that applies it.
+ *
+ * `workspace` is a clone, for chaining into the next pass. `ops` are index-based against the
+ * workspace passed in and carry a `test` op so a concurrent edit fails the patch instead of
+ * hitting the wrong element. Sending these beats replacing the whole `/spec/template`, which
+ * would clobber an unrelated devfile edit.
+ */
+export type AiToolSpecChange = {
+  workspace: devfileApi.DevWorkspace;
+  ops: api.IPatch[];
+};
+
+/**
  * Strips the tag or digest suffix from a container image reference.
  * e.g. 'quay.io/example/claude-code:next' → 'quay.io/example/claude-code'
  *      'quay.io/example/claude-code@sha256:abc' → 'quay.io/example/claude-code'
@@ -162,6 +200,22 @@ function findEditorComponentName(
 }
 
 /**
+ * Removes the `node` symlink a pre-fix bundle injection left in `/injected-tools/bin`.
+ *
+ * Only a link into `/injected-tools` is ever removed. A devfile can mount its own
+ * `injected-tools` volume and put a `node` link to, say, `/opt/workspace-node/bin/node`
+ * there; `test -L` alone would delete it. `readlink` on anything that is not a symlink
+ * prints nothing, so a real binary never matches either. A dangling link to a bundle dir
+ * we already deleted still matches its target prefix and goes.
+ */
+function buildStaleNodeCleanup(): string {
+  return (
+    `{ case "$(readlink /injected-tools/bin/node 2>/dev/null)" in ` +
+    `/injected-tools/*) rm -f /injected-tools/bin/node;; esac; true; }`
+  );
+}
+
+/**
  * Builds the postStart command line that sets up PATH and (for bundle tools) a symlink.
  *
  * init pattern:   binary is already at /injected-tools/bin/<binary> — no symlink needed.
@@ -172,21 +226,47 @@ function buildPostStartCommandLine(tool: api.AiToolDefinition): string {
   const slug = getToolSlug(tool);
 
   const exportLine = 'export PATH="/injected-tools/bin:$PATH"';
-  const pathSetup =
+  // rc files only cover interactive shells.
+  const rcSetup =
     `for rc in "$HOME/.bashrc" "$HOME/.profile"; do ` +
     `grep -q injected-tools "$rc" 2>/dev/null || echo '${exportLine}' >> "$rc" 2>/dev/null; ` +
     `done; true`;
+  // ...so also link into ~/.local/bin, which the image puts on PATH for every process.
+  // That is what makes the tool resolvable from an extension or a devfile exec command,
+  // not just from a terminal. Best-effort: $HOME may be read-only.
+  // Never overwrite what is already there. A binary the user installed themselves would be
+  // clobbered by `ln -sf` and cleanup could not put it back, so only create when absent.
+  const localBin = `"$HOME/.local/bin/${binary}"`;
+  const localBinLink =
+    `{ mkdir -p "$HOME/.local/bin" && ` +
+    `{ test -e ${localBin} || test -L ${localBin} || ` +
+    `ln -s /injected-tools/bin/${binary} ${localBin}; }; true; } 2>/dev/null`;
+  // UDI and the other stock images put ~/.local/bin on PATH, but a custom image need not.
+  // Probe the container PATH rather than assume: if neither /injected-tools/bin nor
+  // ~/.local/bin is on it, fall back to the first writable directory that is, so the tool
+  // still resolves from a non-interactive exec. Same never-overwrite rule as above.
+  const fallbackLink =
+    `{ case ":$PATH:" in *:/injected-tools/bin:*|*:"$HOME/.local/bin":*) ;; *) ` +
+    `( IFS=:; for d in $PATH; do ` +
+    `test -d "$d" && test -w "$d" && ` +
+    `{ test -e "$d/${binary}" || test -L "$d/${binary}" || ` +
+    `ln -s /injected-tools/bin/${binary} "$d/${binary}"; } && break; ` +
+    `done ); ;; esac; true; } 2>/dev/null`;
+  const pathSetup = `${rcSetup}; ${localBinLink}; ${fallbackLink}; true`;
 
   let mainCmd: string;
   if (pattern === 'init') {
     // Binary already at /injected-tools/bin/<binary>, just ensure PATH
     mainCmd = pathSetup;
   } else {
-    // Symlink bundle binary (and bundled node if present) into /injected-tools/bin/
+    // Symlink bundle binary into /injected-tools/bin/.
+    // Bundled dependencies (e.g. node) stay internal — exposing them shadows system binaries.
     const bundleDir = `/injected-tools/${slug}/bin`;
     const symlinkTarget = `${bundleDir}/${binary}`;
-    const nodeSymlink = `test -f ${bundleDir}/node && ln -sf ${bundleDir}/node /injected-tools/bin/node; true`;
-    mainCmd = `mkdir -p /injected-tools/bin && ln -sf ${symlinkTarget} /injected-tools/bin/${binary} && ${nodeSymlink} && ${pathSetup}`;
+    // /injected-tools is persistent, so pre-fix workspaces still carry the old `node`
+    // symlink. Drop it on start or it shadows the workspace runtime forever.
+    const staleNodeCleanup = buildStaleNodeCleanup();
+    mainCmd = `mkdir -p /injected-tools/bin && ${staleNodeCleanup} && ln -sf ${symlinkTarget} /injected-tools/bin/${binary} && ${pathSetup}`;
   }
 
   // SECURITY NOTE: setupCommand is sourced from an admin-managed ConfigMap.
@@ -209,12 +289,41 @@ function buildCleanupCommandLine(tool: api.AiToolDefinition): string {
   const parts: string[] = [];
   parts.push(`rm -f /injected-tools/bin/${binary}`);
   parts.push(`rm -f /injected-tools/bin/${binary}-bin`);
+  // Drop our ~/.local/bin link too, but only if it still points at the tool we injected —
+  // never touch a binary the user installed there themselves.
+  parts.push(
+    `{ test "$(readlink "$HOME/.local/bin/${binary}" 2>/dev/null)" = /injected-tools/bin/${binary} && ` +
+      `rm -f "$HOME/.local/bin/${binary}"; true; }`,
+  );
+  // And the PATH fallback link, wherever setup decided to put it. Same rule: only a link
+  // that still points at our binary.
+  parts.push(
+    `{ ( IFS=:; for d in $PATH; do ` +
+      `test "$(readlink "$d/${binary}" 2>/dev/null)" = /injected-tools/bin/${binary} && ` +
+      `rm -f "$d/${binary}"; done ); true; }`,
+  );
   if (pattern === 'bundle') {
     parts.push(`rm -rf /injected-tools/${slug}`);
+    // Pre-fix workspaces still have `node` on the persistent volume; removing the bundle
+    // dir would leave it dangling in PATH.
+    parts.push(buildStaleNodeCleanup());
   }
   // Run in background so it never blocks workspace startup
   return `nohup sh -c '${parts.join(' && ')}' >/dev/null 2>&1 &`;
 }
+
+export type AddAiToolOptions = {
+  /**
+   * Set when the spec being patched is a devfile that has not been created yet.
+   *
+   * Only the creation caller knows that, and only it can vouch for the PATH: anything the
+   * container declares at that point came from the devfile author. Without the flag a PATH
+   * that already carries `/injected-tools/bin` is left unmarked, because on an existing
+   * workspace that prefix is just as likely to be one an old dashboard generated — and that
+   * one has to stay migratable.
+   */
+  freshDevfile?: boolean;
+};
 
 /**
  * Returns a cloned DevWorkspace spec with the given AI tool injector added.
@@ -229,6 +338,7 @@ export function addAiToolToWorkspace(
   toolId: string,
   allTools: api.AiToolDefinition[],
   tag?: string,
+  options?: AddAiToolOptions,
 ): devfileApi.DevWorkspace {
   const tool =
     (tag ? allTools.find(t => t.providerId === toolId && t.tag === tag) : undefined) ??
@@ -328,6 +438,7 @@ export function addAiToolToWorkspace(
     const editorComp = template.components.find(c => c.name === editorName) as
       | {
           name: string;
+          attributes?: Record<string, unknown>;
           container?: {
             volumeMounts?: Array<{ name: string; path: string }>;
             env?: Array<{ name: string; value: string }>;
@@ -340,21 +451,30 @@ export function addAiToolToWorkspace(
         editorComp.container.volumeMounts.push({ name: 'injected-tools', path: '/injected-tools' });
       }
 
-      // Prepend /injected-tools/bin to PATH at the container env level
-      editorComp.container.env = editorComp.container.env ?? [];
-      const pathEntry = editorComp.container.env.find(e => e.name === 'PATH');
+      // Only prepend to a PATH the devfile already declares — never synthesise one.
+      // A container `env` PATH replaces the image's `ENV PATH` instead of extending it
+      // (and `$(PATH)` does not expand against the image), so synthesising one drops
+      // everything the image contributed: go, cargo, gcloud and friends on UDI.
+      // Without a declared PATH the postStart command handles it additively instead.
+      const pathEntry = editorComp.container.env?.find(e => e.name === 'PATH');
       if (pathEntry) {
-        if (!pathEntry.value.includes('/injected-tools/bin')) {
+        const alreadyPrefixed = pathEntry.value.includes('/injected-tools/bin');
+        // Mark it as the author's before we touch it. A devfile PATH of the bare default
+        // becomes byte-identical to the value old dashboards generated, so the marker is
+        // the only way removeGeneratedPathEnv can tell them apart.
+        // On an existing workspace only unprefixed values are marked: one that already
+        // carries the prefix is either ours (and must stay migratable) or was marked when
+        // the first tool was added. On a fresh devfile there is no such ambiguity — nothing
+        // has generated a PATH yet, so whatever is declared is the author's either way.
+        if (!alreadyPrefixed || options?.freshDevfile === true) {
+          editorComp.attributes = {
+            ...editorComp.attributes,
+            [DEVFILE_AUTHORED_PATH_ATTRIBUTE]: true,
+          };
+        }
+        if (!alreadyPrefixed) {
           pathEntry.value = `/injected-tools/bin:${pathEntry.value}`;
         }
-      } else {
-        // $(PATH) substitution cannot be used here — it is resolved by the operator
-        // after container startup, causing entrypoint failures. The fallback value
-        // matches the default PATH of the che-code editor image.
-        editorComp.container.env.push({
-          name: 'PATH',
-          value: '/injected-tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-        });
       }
     }
   }
@@ -504,6 +624,232 @@ function isRecognizedToolImage(
     return false;
   }
   return allTools.some(t => stripImageTag(t.injectorImage) === stripImageTag(image));
+}
+
+/**
+ * Infers the install pattern a workspace was actually created with, from the persisted
+ * injector args rather than from today's registry.
+ *
+ * The two generators are easy to tell apart: `init` copies a single binary out of
+ * `/usr/local/bin`, `bundle` copies a whole tree out of `/opt/<slug>`. Anything else —
+ * a hand-edited or much older injector — returns undefined, and callers then leave the
+ * component alone rather than act on a guess.
+ */
+function getPersistedInstallPattern(comp: {
+  container?: { args?: string[] };
+}): api.AiToolDefinition['pattern'] | undefined {
+  const args = comp.container?.args?.join(' ') ?? '';
+  if (args.includes('cp -a /opt/')) {
+    return 'bundle';
+  }
+  if (args.includes('cp /usr/local/bin/')) {
+    return 'init';
+  }
+  return undefined;
+}
+
+/**
+ * True when some injector image matches more than one registry entry.
+ *
+ * The registry ships OpenCode twice behind one image (init vs bundle), normally split by
+ * architecture but served together when arch detection fails. `refreshAiToolCommands` will
+ * not guess which one a workspace uses, so its command keeps the old form and never gains
+ * the `~/.local/bin` link. Stripping the generated PATH in that state would leave the tool
+ * unresolvable outside an interactive shell, so the caller holds the PATH migration back
+ * until the command can be refreshed.
+ */
+export function hasAmbiguousInjector(
+  devWorkspace: devfileApi.DevWorkspace,
+  allTools: api.AiToolDefinition[],
+): boolean {
+  const components = (devWorkspace.spec.template.components ?? []) as Array<{
+    attributes?: Record<string, unknown>;
+    container?: { image?: string };
+  }>;
+
+  return components.some(
+    comp =>
+      isAdminManageable(comp) &&
+      comp.container?.image !== undefined &&
+      allTools.filter(t => t.injectorImage === comp.container!.image).length > 1,
+  );
+}
+
+/**
+ * Rewrites persisted postStart commands that no longer match what we generate today.
+ *
+ * `updateOutdatedAiTools` only reacts to an image change, so a workspace on a current
+ * image keeps whatever command line it was created with — which is how a pre-fix
+ * workspace keeps re-creating `/injected-tools/bin/node` on every start.
+ *
+ * Touches only `symlink-<slug>` commands belonging to a recognized, unambiguously matched
+ * injector. Custom injector images and unrelated commands are left alone.
+ *
+ * Returns null if everything is already current.
+ */
+export function refreshAiToolCommands(
+  devWorkspace: devfileApi.DevWorkspace,
+  allTools: api.AiToolDefinition[],
+): AiToolSpecChange | null {
+  const template = devWorkspace.spec.template;
+  const components = (template.components ?? []) as Array<{
+    name?: string;
+    attributes?: Record<string, unknown>;
+    container?: { image?: string; args?: string[] };
+  }>;
+  const commands = (template.commands ?? []) as Array<{
+    id?: string;
+    exec?: { commandLine?: string };
+  }>;
+
+  // slug -> expected command line, for every injector whose image matches a tool exactly.
+  const expected = new Map<string, string>();
+  for (const comp of components) {
+    if (!isAdminManageable(comp) || !comp.container?.image) {
+      continue;
+    }
+    const matches = allTools.filter(t => t.injectorImage === comp.container!.image);
+    if (matches.length !== 1) {
+      // No match: unrecognized or outdated, which sanitizeStaleAiTools and
+      // updateOutdatedAiTools own. Several: the registry ships OpenCode twice behind one
+      // image (init vs bundle), normally split by arch but served together when arch
+      // detection fails. Both claim the same slug, so rewriting could pick the wrong
+      // pattern. Leave it alone rather than guess.
+      continue;
+    }
+
+    // The command and the installer have to describe the same pattern. If the registry now
+    // serves `bundle` for an image a workspace installed with `init`, rewriting the command
+    // alone would point it at a bundle tree the persisted init container never copies.
+    // Leave it to updateOutdatedAiTools, which replaces both together.
+    const persistedPattern = getPersistedInstallPattern(comp);
+    if (persistedPattern !== undefined && persistedPattern !== matches[0].pattern) {
+      continue;
+    }
+
+    expected.set(getToolSlug(matches[0]), buildPostStartCommandLine(matches[0]));
+  }
+
+  if (expected.size === 0) {
+    return null;
+  }
+
+  // Index into template.commands -> the command line it should carry.
+  const outdated: Array<{ index: number; id: string; was: string; commandLine: string }> = [];
+  commands.forEach((cmd, index) => {
+    const slug = cmd.id?.match(/^symlink-(.+)$/)?.[1];
+    if (slug === undefined || cmd.exec?.commandLine === undefined) {
+      return;
+    }
+
+    const want = expected.get(slug);
+    if (want !== undefined && want !== cmd.exec.commandLine) {
+      outdated.push({ index, id: cmd.id!, was: cmd.exec.commandLine, commandLine: want });
+    }
+  });
+
+  if (outdated.length === 0) {
+    return null;
+  }
+
+  const cloned: devfileApi.DevWorkspace = JSON.parse(JSON.stringify(devWorkspace));
+  const clonedCommands = (cloned.spec.template.commands ?? []) as Array<{
+    exec?: { commandLine?: string };
+  }>;
+  for (const { index, commandLine } of outdated) {
+    clonedCommands[index].exec!.commandLine = commandLine;
+  }
+
+  const ops: api.IPatch[] = outdated.flatMap(({ index, id, was, commandLine }) => [
+    // Pin both identity and content. The id catches a command that moved index; `was`
+    // catches one that was edited after we read it, which the id alone would not. Either
+    // way the patch fails and the migration retries on the next start.
+    { op: 'test', path: `/spec/template/commands/${index}/id`, value: id },
+    { op: 'test', path: `/spec/template/commands/${index}/exec/commandLine`, value: was },
+    {
+      op: 'replace',
+      path: `/spec/template/commands/${index}/exec/commandLine`,
+      value: commandLine,
+    },
+  ]);
+
+  return { workspace: cloned, ops };
+}
+
+/**
+ * Drops the container PATH that older dashboards synthesised for AI tool containers.
+ *
+ * It replaced the image's `ENV PATH` instead of extending it, so `go`, `cargo`, `gcloud` and
+ * friends stopped resolving on UDI. We no longer write it, but it is persisted in every
+ * workspace that already has an AI tool, so it has to come off on start.
+ *
+ * Removes only an exact match of the generated value, only on a container mounting the
+ * injected-tools volume, and never on one marked `DEVFILE_AUTHORED_PATH_ATTRIBUTE`.
+ * Workspaces that predate the marker carry none, so an authored PATH that happens to be
+ * byte-identical still looks generated — unavoidable, and the generated case is the one
+ * that needs fixing.
+ *
+ * Returns null if there is nothing to migrate.
+ */
+export function removeGeneratedPathEnv(
+  devWorkspace: devfileApi.DevWorkspace,
+): AiToolSpecChange | null {
+  type ContainerComponent = {
+    name?: string;
+    attributes?: Record<string, unknown>;
+    container?: {
+      volumeMounts?: Array<{ name: string; path: string }>;
+      env?: Array<{ name: string; value: string }>;
+    };
+  };
+
+  const components = (devWorkspace.spec.template.components ?? []) as ContainerComponent[];
+
+  // Index of the component, and of the PATH entry within its env list.
+  const stale: Array<{ index: number; name: string; envIndex: number }> = [];
+  components.forEach((comp, index) => {
+    if (comp.attributes?.[DEVFILE_AUTHORED_PATH_ATTRIBUTE] === true) {
+      // The devfile declared this PATH; we only prepended to it.
+      return;
+    }
+
+    const container = comp.container;
+    if (!container?.volumeMounts?.some(vm => vm.name === 'injected-tools')) {
+      return;
+    }
+
+    const envIndex =
+      container.env?.findIndex(e => e.name === 'PATH' && e.value === LEGACY_GENERATED_PATH_VALUE) ??
+      -1;
+    if (envIndex !== -1 && comp.name !== undefined) {
+      stale.push({ index, name: comp.name, envIndex });
+    }
+  });
+
+  if (stale.length === 0) {
+    return null;
+  }
+
+  const cloned: devfileApi.DevWorkspace = JSON.parse(JSON.stringify(devWorkspace));
+  const clonedComponents = (cloned.spec.template.components ?? []) as ContainerComponent[];
+  for (const { index, envIndex } of stale) {
+    clonedComponents[index].container!.env!.splice(envIndex, 1);
+  }
+
+  const ops: api.IPatch[] = stale.flatMap(({ index, name, envIndex }) => {
+    const env = `/spec/template/components/${index}/container/env`;
+    return [
+      // Pin the component and the exact entry being dropped, then drop only that entry.
+      // Rewriting the whole env list would silently discard any var added between the
+      // read and the patch.
+      { op: 'test', path: `/spec/template/components/${index}/name`, value: name },
+      { op: 'test', path: `${env}/${envIndex}/name`, value: 'PATH' },
+      { op: 'test', path: `${env}/${envIndex}/value`, value: LEGACY_GENERATED_PATH_VALUE },
+      { op: 'remove', path: `${env}/${envIndex}` },
+    ];
+  });
+
+  return { workspace: cloned, ops };
 }
 
 /**
@@ -689,6 +1035,7 @@ export function sanitizeStaleAiTools(
     // Remove injected-tools volume mounts and PATH env vars from editor containers
     for (const comp of clonedTemplate.components as unknown as Array<{
       name?: string;
+      attributes?: Record<string, unknown>;
       container?: {
         volumeMounts?: Array<{ name: string; path: string }>;
         env?: Array<{ name: string; value: string }>;
@@ -702,15 +1049,22 @@ export function sanitizeStaleAiTools(
           vm => vm.name !== 'injected-tools',
         );
       }
+      const authoredPath = comp.attributes?.[DEVFILE_AUTHORED_PATH_ATTRIBUTE] === true;
       if (comp.container.env) {
         const pathEntry = comp.container.env.find(e => e.name === 'PATH');
         if (pathEntry?.value.includes('/injected-tools/bin:')) {
           pathEntry.value = pathEntry.value.replace('/injected-tools/bin:', '');
-          // If PATH is now just the default, remove the override entirely
-          if (pathEntry.value === '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin') {
+          // What is left being the bare default means the dashboard synthesised the whole
+          // value, so drop it and let the image PATH apply again. A PATH the devfile declared
+          // is kept even when it happens to equal that same default.
+          if (pathEntry.value === DEFAULT_PATH_WITHOUT_INJECTED_TOOLS && !authoredPath) {
             comp.container.env = comp.container.env.filter(e => e.name !== 'PATH');
           }
         }
+      }
+      // The dashboard no longer manages this container's PATH.
+      if (authoredPath) {
+        delete comp.attributes![DEVFILE_AUTHORED_PATH_ATTRIBUTE];
       }
     }
   }
@@ -720,7 +1074,8 @@ export function sanitizeStaleAiTools(
 
 /**
  * Updates admin-manageable AI tool components whose injector image is recognized
- * (same image name without tag) but outdated (different tag from the registry).
+ * (same image name without tag) but outdated (different tag from the registry), or whose
+ * persisted install pattern no longer matches what the registry serves for that image.
  *
  * For each outdated component the tool is removed and re-added using the
  * current registry definition, which updates the injector image, commands,
@@ -738,7 +1093,7 @@ export function updateOutdatedAiTools(
   const components = (devWorkspace.spec.template.components ?? []) as Array<{
     name?: string;
     attributes?: Record<string, unknown>;
-    container?: { image?: string };
+    container?: { image?: string; args?: string[] };
   }>;
 
   // Collect providerIds of outdated injectors
@@ -758,8 +1113,18 @@ export function updateOutdatedAiTools(
       continue;
     }
 
-    // If any matching tool has the exact same full image, this component is up-to-date
-    if (matchingTools.some(t => t.injectorImage === image)) {
+    // Up-to-date means the same full image *and* the same install pattern. An image can
+    // switch from `init` to `bundle` between releases, and then the persisted init
+    // container no longer lays down what the postStart command expects to link — so the
+    // pair has to be regenerated even though the image string did not move.
+    const persistedPattern = getPersistedInstallPattern(comp);
+    if (
+      matchingTools.some(
+        t =>
+          t.injectorImage === image &&
+          (persistedPattern === undefined || t.pattern === persistedPattern),
+      )
+    ) {
       continue;
     }
 
