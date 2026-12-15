@@ -46,7 +46,7 @@
     "@eclipse-che/license-tool": "^2.0.1-next.7742774",
     "husky": "^9.1.7",
     "lint-staged": "^15.5.2",
-    "semver": "^7.5.4"
+    "semver": "^7.8.6"
   },
   "lint-staged": {
     "*.{ts,tsx}": [
