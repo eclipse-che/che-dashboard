@@ -349,6 +349,10 @@ export interface IServerConfigApi {
    */
   getPvcStrategy(cheCustomResource: CheClusterCustomResource): string | undefined;
   /**
+   * Returns true if the agent sandbox is enabled on the cluster.
+   */
+  isAgentSandboxEnabled(cheCustomResource: CheClusterCustomResource): boolean;
+  /**
    * Returns a maintenance warning.
    */
   getDashboardWarning(cheCustomResource: CheClusterCustomResource): string | undefined;
