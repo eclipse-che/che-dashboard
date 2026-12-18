@@ -144,6 +144,9 @@ export type CheClusterCustomResource = k8s.V1CustomResourceDefinition & {
         };
       };
     };
+    agentSandbox?: {
+      enabled?: boolean;
+    };
   };
   status: {
     pluginRegistryURL: string;
