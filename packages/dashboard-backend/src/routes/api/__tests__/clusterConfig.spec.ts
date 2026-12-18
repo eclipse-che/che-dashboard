@@ -49,6 +49,7 @@ describe('Cluster Config Route', () => {
       allWorkspacesLimit: stubAllWorkspacesLimit,
       currentArchitecture: stubCurrentArchitecture,
       githubDeviceAuthEnabled: false,
+      agentSandboxEnabled: false,
     });
   });
 });

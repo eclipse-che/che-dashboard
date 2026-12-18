@@ -33,6 +33,7 @@ describe('ClusterConfig, reducer', () => {
         allWorkspacesLimit: -1,
         runningWorkspacesLimit: 1,
         githubDeviceAuthEnabled: false,
+        agentSandboxEnabled: false,
       },
       isLoading: true,
       error: undefined,
@@ -48,6 +49,7 @@ describe('ClusterConfig, reducer', () => {
       runningWorkspacesLimit: 1,
       currentArchitecture: 'x86_64',
       githubDeviceAuthEnabled: true,
+      agentSandboxEnabled: false,
     };
 
     const action = clusterConfigReceiveAction(clusterConfig);
@@ -68,6 +70,7 @@ describe('ClusterConfig, reducer', () => {
         allWorkspacesLimit: -1,
         runningWorkspacesLimit: 1,
         githubDeviceAuthEnabled: false,
+        agentSandboxEnabled: false,
       },
       isLoading: false,
       error: 'Error message',
@@ -83,6 +86,7 @@ describe('ClusterConfig, reducer', () => {
         allWorkspacesLimit: -1,
         runningWorkspacesLimit: 1,
         githubDeviceAuthEnabled: false,
+        agentSandboxEnabled: false,
       },
       isLoading: false,
       error: undefined,

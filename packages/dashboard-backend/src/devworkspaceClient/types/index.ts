@@ -144,6 +144,9 @@ export type CheClusterCustomResource = k8s.V1CustomResourceDefinition & {
         };
       };
     };
+    agentSandbox?: {
+      enabled?: boolean;
+    };
   };
   status: {
     pluginRegistryURL: string;
@@ -345,6 +348,10 @@ export interface IServerConfigApi {
    * Returns the PVC strategy if it is defined.
    */
   getPvcStrategy(cheCustomResource: CheClusterCustomResource): string | undefined;
+  /**
+   * Returns true if the agent sandbox is enabled on the cluster.
+   */
+  isAgentSandboxEnabled(cheCustomResource: CheClusterCustomResource): boolean;
   /**
    * Returns a maintenance warning.
    */
