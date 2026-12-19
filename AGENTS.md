@@ -17,7 +17,7 @@ For a full feature and API reference, see [`openspec/project.md`](openspec/proje
 
 ## Technology Stack
 
-- **Frontend**: React 18, TypeScript, PatternFly 5
+- **Frontend**: React 18, TypeScript, PatternFly 6
 - **Backend**: Node.js, Fastify, TypeScript
 - **State Management**: Redux Toolkit
 - **Build**: Webpack, Yarn workspaces (monorepo)
@@ -65,6 +65,50 @@ The backend uses `@kubernetes/client-node` to interact with Kubernetes APIs:
 - **Copyright headers**: All source files must have EPL-2.0 headers
 - **Absolute imports**: ALWAYS use absolute imports with `@/` alias (never use relative imports like `./` or `../`)
 - **No `any` type**: NEVER use `any` or cast to `any`. Use proper types, type guards, `unknown`, or specific interfaces instead. If an external API returns an untyped value, define an interface or use an existing type guard (e.g., `isKubeClientError()` from `@eclipse-che/common`).
+- **Error handling**: use typed error classes with status codes instead of string matching:
+
+```typescript
+export class GitClientError extends Error {
+  constructor(
+    public readonly statusCode: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'GitClientError';
+  }
+}
+
+// In route handler:
+const statusCode = e instanceof GitClientError ? e.statusCode : 500;
+reply.status(statusCode).send(helpers.errors.getMessage(e));
+```
+
+## Commit Conventions
+
+- Subject line ≤ 50 chars, conventional commits: `type(scope): short description`
+- Common types: `fix`, `feat`, `chore`, `refactor`, `test`, `docs`
+- Only these trailers are permitted:
+
+```
+Assisted-by: {AGENT_NAME}
+Signed-off-by: {AUTHOR_NAME} <{AUTHOR_EMAIL}>
+```
+
+- `{AGENT_NAME}` — specific agent name, e.g. `Claude Sonnet 4.6`.
+- `{AUTHOR_NAME}` / `{AUTHOR_EMAIL}` — from `git config user.name` / `git config user.email`.
+- **Do NOT add:** `Made-with`, `Co-authored-by`, or duplicate trailers.
+- **Do NOT add** AI explanation comments inside source code (substantial generated code still needs
+  the marking comment required by `redhat-compliance-and-responsible-ai.md`).
+- **On amend:** always pass the full message with `-m "..."` so trailers are not stacked.
+
+Example:
+
+```
+fix(ui): prevent error message from overflowing the ErrorReporter widget
+
+Assisted-by: Claude Sonnet 4.6
+Signed-off-by: Jane Developer <jane@example.com>
+```
 
 ## Surgical Change Workflow
 
@@ -127,6 +171,88 @@ yarn tsc --noEmit path/to/file.ts
 - **Sequential**: Complete each step and fix all failures before moving to the next
 - **No skipping**: All three steps are mandatory for every surgical change
 - **Fix immediately**: Do not defer fixing test, format, or lint failures
+
+## Pre-commit and Pre-push Checks
+
+**Before each commit** (fast — run every time):
+
+```bash
+yarn lint:fix
+yarn format:fix
+yarn workspace @eclipse-che/dashboard-frontend test --testPathPatterns="ComponentName" --no-cache
+```
+
+**Before pushing / opening a PR** (full suite):
+
+```bash
+yarn build
+yarn test
+```
+
+**This is mandatory for ALL branches, including pure dependency upgrades.** Dep upgrades routinely
+cause test suite failures (new API shapes, changed exports, peer dep mismatches) that only appear
+in CI if not caught locally first. Always run `yarn build && yarn test` before any `git push`.
+
+### Updating snapshots
+
+When rendering changes break existing snapshots:
+
+```bash
+yarn workspace @eclipse-che/dashboard-frontend test --testPathPatterns="ComponentName" --updateSnapshot
+```
+
+Always verify the snapshot diff makes sense before committing.
+
+## Dependency Changes — License Regeneration
+
+When `package.json` or `yarn.lock` changes:
+
+```bash
+yarn license:generate
+```
+
+If it exits with **"UNRESOLVED dependencies"**, add the missing package to `.deps/EXCLUDED/dev.md`
+(dev dep) or `.deps/EXCLUDED/prod.md` (runtime dep):
+
+```markdown
+| `package-name@X.Y.Z` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/package-name/X.Y.Z) |
+```
+
+Then re-run `yarn license:generate`. Remove entries for packages no longer in `yarn.lock`.
+
+## Git Workflow Patterns
+
+### Squash all branch commits into one
+
+```bash
+git reset $(git merge-base origin/main HEAD)
+git add -A
+git commit -m "feat: ..."
+```
+
+### Strip forbidden trailers from new local commits (not yet pushed)
+
+Use only on commits that have never been pushed. Once a branch has a remote tracking branch, use
+`git rebase -i` to reword commit messages instead.
+
+```bash
+FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --msg-filter \
+  'sed "/^Made-with:/d; /^Co-authored-by:/d"' \
+  -- HEAD~1..HEAD
+
+git update-ref -d refs/original/refs/heads/$(git branch --show-current)
+```
+
+Note: `--msg-filter` only rewrites commit messages — no stash needed.
+
+### Resolve .deps merge conflicts
+
+```bash
+git checkout --theirs .deps/EXCLUDED/dev.md .deps/EXCLUDED/prod.md
+git add .deps/EXCLUDED/dev.md .deps/EXCLUDED/prod.md
+```
+
+Then re-run `yarn license:generate` after the rebase continues.
 
 ## Testing Changes on a Cluster
 
@@ -194,11 +320,10 @@ See `./redhat-compliance-and-responsible-ai.md`.
 
 - **[`openspec/project.md`](openspec/project.md)** — full feature list, frontend/backend architecture, all API endpoints, and security notes. Keep it up to date when adding new routes or features.
 
-## Project Rules (Claude Code)
+## Package Guidelines
 
-Project-specific rules live in `.claude/rules/`:
-
-- **`che-dashboard-dev.md`** — commits, CSS property ordering, dependency license regeneration, git workflow patterns, accessibility conventions
+Frontend UI conventions (PatternFly 6, CSS, accessibility, AI features) live in
+[`packages/dashboard-frontend/AGENTS.md`](packages/dashboard-frontend/AGENTS.md).
 
 ## Project Skills (Claude Code)
 
