@@ -207,7 +207,7 @@
 | `@types/lodash@4.17.20` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@types/lodash/4.17.20) |
 | `@types/node-fetch@2.6.13` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@types/node-fetch/2.6.13) |
 | `@types/node-fetch@2.6.9` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@types/node-fetch/2.6.9) |
-| `@types/node@22.20.8` | MIT |  |
+| `@types/node@22.19.0` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@types/node/22.19.0) |
 | `@types/node@24.10.4` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@types/node/24.10.4) |
 | `@types/prop-types@15.7.9` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@types/prop-types/15.7.9) |
 | `@types/qs@6.9.9` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@types/qs/6.9.9) |
