@@ -13,3 +13,4 @@ This file lists dependencies that do not need CQs or auto-detection does not wor
 | `launder@1.7.2` | transitive dependency |
 | `react-router@7.18.7` | transitive dependency |
 | `react-router-dom@7.18.7` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/react-router-dom/7.18.7) |
+| `cron-parser@5.10.1` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/cron-parser/5.10.1) |
