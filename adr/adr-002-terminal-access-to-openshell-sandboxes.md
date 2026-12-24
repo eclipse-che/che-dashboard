@@ -1,4 +1,4 @@
-# ADR-001: Terminal access to OpenShell sandboxes via Kubernetes exec
+# ADR-002: Terminal access to OpenShell sandboxes via Kubernetes exec
 
 - **Status:** Draft
 - **Date:** 2026-12-24
