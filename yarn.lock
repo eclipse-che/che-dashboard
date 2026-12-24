@@ -1231,7 +1231,7 @@ __metadata:
     redux-logger: "npm:^3.0.6"
     redux-mock-store: "npm:^1.5.4"
     reflect-metadata: "npm:^0.1.13"
-    sanitize-html: "npm:^2.18.0"
+    sanitize-html: "npm:^2.18.2"
     source-map-loader: "npm:^4.0.1"
     speed-measure-webpack-plugin: "npm:^1.5.0"
     style-loader: "npm:^3.3.3"
@@ -9887,11 +9887,11 @@ __metadata:
   linkType: hard
 
 "launder@npm:^1.7.2":
-  version: 1.7.2
-  resolution: "launder@npm:1.7.2"
+  version: 1.7.3
+  resolution: "launder@npm:1.7.3"
   dependencies:
     dayjs: "npm:^1.11.23"
-  checksum: 10/25dd40e75debcc19898fed8545dc12e49dda1da75eca12cdcaaab7e02de824205ecea2e73957232bef45b92f720b0fbf756d1ccd552f3dc9d1d2cf789d79ee46
+  checksum: 10/178e0af19cbbfa74d5e2a8ff7a794500c8409943d9985e0566e909745a3ce9df9c886d354f3ae2aa8549181fe03029c9011dd6762e1d91cf6db7bab755bdf4ce
   languageName: node
   linkType: hard
 
@@ -12744,9 +12744,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"sanitize-html@npm:^2.18.0":
-  version: 2.18.1
-  resolution: "sanitize-html@npm:2.18.1"
+"sanitize-html@npm:^2.18.2":
+  version: 2.18.2
+  resolution: "sanitize-html@npm:2.18.2"
   dependencies:
     escape-string-regexp: "npm:^4.0.0"
     htmlparser2: "npm:^12.0.0"
@@ -12754,7 +12754,7 @@ __metadata:
     launder: "npm:^1.7.2"
     parse-srcset: "npm:^1.0.2"
     postcss: "npm:^8.5.27"
-  checksum: 10/930635fcd66ac043edbe327dcd9379cf55d2cb0f80eda572ffc2bee6770b91429db45a8fdab15d1958c576cb153e978e1a3b53e93212782e4ca5b152fa55064c
+  checksum: 10/0afc705026188bc23c6dcb0cd89b7f16bc0154ebba9eab8b9ff93c91d5f9c52ff56dc5b568bcd3c4784c41fdbc47c67fcd5ec766f3aa91bf80b848c6bc8e5141
   languageName: node
   linkType: hard
 
