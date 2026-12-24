@@ -29,4 +29,5 @@ export interface ClusterConfig {
   runningWorkspacesLimit: number;
   currentArchitecture?: Architecture;
   githubDeviceAuthEnabled: boolean;
+  agentSandboxEnabled: boolean;
 }
