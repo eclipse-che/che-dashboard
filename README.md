@@ -11,7 +11,7 @@ Eclipse Che is a next generation Eclipse IDE. This repository is licensed under 
 
 ## Requirements
 
-- Node.js `v18.16` and later.
+- Node.js `v22` and later.
 
 **Note**:
 Below you can find installation instructions
