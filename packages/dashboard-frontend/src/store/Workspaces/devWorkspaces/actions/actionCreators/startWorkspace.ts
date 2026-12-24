@@ -10,12 +10,18 @@
  *   Red Hat, Inc. - initial API and implementation
  */
 
-import common from '@eclipse-che/common';
+import common, { api } from '@eclipse-che/common';
 
 import * as DwApi from '@/services/backend-client/devWorkspaceApi';
 import devfileApi from '@/services/devfileApi';
 import { DEVWORKSPACE_CHE_EDITOR } from '@/services/devfileApi/devWorkspace/metadata';
-import { sanitizeStaleAiTools, updateOutdatedAiTools } from '@/services/helpers/aiTools';
+import {
+  hasAmbiguousInjector,
+  refreshAiToolCommands,
+  removeGeneratedPathEnv,
+  sanitizeStaleAiTools,
+  updateOutdatedAiTools,
+} from '@/services/helpers/aiTools';
 import { isOAuthResponse, OAuthService } from '@/services/oauth';
 import { AppThunk } from '@/store';
 import { selectAiTools } from '@/store/AiConfig/selectors';
@@ -95,9 +101,24 @@ export const startWorkspace =
       const aiPatched = sanitizeStaleAiTools(workspace, aiTools);
       const updateSource = aiPatched ?? workspace;
       const aiUpdated = updateOutdatedAiTools(updateSource, aiTools);
-      const aiResult = aiUpdated ?? aiPatched;
-      if (aiResult) {
-        const patchOps: { op: string; path: string; value: unknown }[] = [
+      // These two add, remove or re-image components, so the whole template has to go.
+      const aiStructural = aiUpdated ?? aiPatched;
+
+      // The migrations below only rewrite a command line or drop one env var, and report the
+      // minimal ops for it. Tools on a current image are skipped above, so this is where a
+      // workspace created before the node-symlink and PATH fixes picks them up.
+      const migrationSource = aiStructural ?? workspace;
+      const aiRefreshed = refreshAiToolCommands(migrationSource, aiTools);
+      // Hold the PATH migration back when a command could not be refreshed. The generated
+      // PATH is what keeps that tool resolvable until its command gains the ~/.local/bin
+      // link, so dropping one without the other strands it outside interactive shells.
+      const aiPathFixed = hasAmbiguousInjector(migrationSource, aiTools)
+        ? null
+        : removeGeneratedPathEnv(aiRefreshed?.workspace ?? migrationSource);
+
+      const aiResult = aiPathFixed?.workspace ?? aiRefreshed?.workspace ?? aiStructural;
+      if (aiResult && aiStructural) {
+        const patchOps: api.IPatch[] = [
           { op: 'replace', path: '/spec/template', value: aiResult.spec.template },
         ];
         // Persist annotation changes (e.g. clearing PENDING_CLEANUP_ANNOTATION)
@@ -108,12 +129,33 @@ export const startWorkspace =
             value: aiResult.metadata.annotations,
           });
         }
+
         const { devWorkspace } = await DwApi.patchWorkspace(
           workspace.metadata.namespace,
           workspace.metadata.name,
           patchOps,
         );
         workspace = devWorkspace;
+      } else if (aiRefreshed !== null || aiPathFixed !== null) {
+        // Nothing structural changed, so patch only what the migrations touched —
+        // replacing the whole template would clobber a devfile edit made since we read it.
+        // Both op sets index into `workspace`; the refresh only rewrites command lines, so
+        // it cannot shift the component indices the PATH migration uses.
+        const patchOps = [...(aiRefreshed?.ops ?? []), ...(aiPathFixed?.ops ?? [])];
+
+        // Best-effort. These ops carry `test` guards, so a devfile edit landing between the
+        // read and the patch fails them by design. That must not stop the workspace from
+        // starting: the legacy spec stays as it is and the next start recomputes and retries.
+        try {
+          const { devWorkspace } = await DwApi.patchWorkspace(
+            workspace.metadata.namespace,
+            workspace.metadata.name,
+            patchOps,
+          );
+          workspace = devWorkspace;
+        } catch (e) {
+          console.warn(`Skipped AI tool migration for ${workspace.metadata.name}.`, e);
+        }
       }
 
       const editorName = getEditorName(workspace);
