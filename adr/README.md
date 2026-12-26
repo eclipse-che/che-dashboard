@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-This directory contains Architecture Decision Records (ADRs) for this package.
+This directory contains Architecture Decision Records (ADRs) for this repository.
 
 ## What is an ADR?
 

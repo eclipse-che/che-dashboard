@@ -4,3 +4,7 @@
 
 # Claude Code project files — tables use compact format, do not reformat.
 .claude/
+
+# Architecture Decision Records — immutable historical records, not churned
+# by prettier version bumps.
+adr/
