@@ -2,6 +2,7 @@
 
 - **Status:** Draft
 - **Date:** 2026-12-24
+- **PR:** [#1755](https://github.com/eclipse-che/che-dashboard/pull/1755)
 
 ## Context
 
