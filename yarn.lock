@@ -1106,7 +1106,7 @@ __metadata:
     args: "npm:^5.0.3"
     axios: "npm:^1.20.0"
     copy-webpack-plugin: "npm:^11.0.0"
-    cron-parser: "npm:^5.5.0"
+    cron-parser: "npm:^5.10.1"
     eslint: "npm:^8.57.1"
     eslint-config-prettier: "npm:^9.0.0"
     eslint-plugin-no-relative-import-paths: "npm:^1.5.2"
@@ -1183,7 +1183,7 @@ __metadata:
     clean-terminal-webpack-plugin: "npm:^3.0.0"
     compression-webpack-plugin: "npm:^12.0.0"
     copy-webpack-plugin: "npm:^11.0.0"
-    cron-parser: "npm:^5.5.0"
+    cron-parser: "npm:^5.10.1"
     cronstrue: "npm:^3.13.0"
     crypto-browserify: "npm:^3.12.0"
     css-loader: "npm:^6.8.1"
@@ -5458,12 +5458,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"cron-parser@npm:^5.5.0":
-  version: 5.5.0
-  resolution: "cron-parser@npm:5.5.0"
+"cron-parser@npm:^5.10.1":
+  version: 5.10.1
+  resolution: "cron-parser@npm:5.10.1"
   dependencies:
-    luxon: "npm:^3.7.1"
-  checksum: 10/ee2c710ba9ad07a1e9fd2cc5615a5d998cef08558a66f4a33915f971c124966df8f4fb164484220e7b55c79b84f2d6447f863dacd32839e62361a984095e263d
+    luxon: "npm:^3.7.2"
+  checksum: 10/11b330f15001e4905689bcad8091d707d2a4abb17c661f84664967c955aeae53f8cb0677998de90f183f3b8f3136525929ace6843fe93b4b0b7d0c068e1907d6
   languageName: node
   linkType: hard
 
@@ -10159,7 +10159,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"luxon@npm:^3.7.1":
+"luxon@npm:^3.7.2":
   version: 3.7.2
   resolution: "luxon@npm:3.7.2"
   checksum: 10/b24cd205ed306ce7415991687897dcc4027921ae413c9116590bc33a95f93b86ce52cf74ba72b4f5c5ab1c10090517f54ac8edfb127c049e0bf55b90dc2260be
