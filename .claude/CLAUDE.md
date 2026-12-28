@@ -4,7 +4,7 @@ See @../AGENTS.md for project guidelines.
 
 See @../redhat-compliance-and-responsible-ai.md for Red Hat compliance and responsible AI rules.
 
-See @rules/che-dashboard-dev.md for development conventions — commits, CSS, deps, git patterns, accessibility.
+Frontend UI conventions (PatternFly 6, CSS, accessibility, AI features) live in `packages/dashboard-frontend/AGENTS.md`.
 
 ## Available Skills
 
