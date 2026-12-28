@@ -19,3 +19,4 @@ This file contains a manual contribution to .deps/dev.md and it's needed because
 | `ws@8.23.1` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/ws/8.23.1) |
 | `tar@8.1.2` | transitive dependency |
 | `undici@7.30.5` | transitive dependency |
+| `semver@7.8.6` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/semver/7.8.6) |
