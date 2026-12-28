@@ -23,5 +23,4 @@ This file contains a manual contribution to .deps/dev.md and it's needed because
 | `postcss-selector-parser@6.1.6` | transitive dependency |
 | `terser@5.51.4` | transitive dependency |
 | `cross-spawn@7.1.2` | transitive dependency |
-| `axios@1.22.0` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/axios/1.22.0) |
-| `semver@7.8.6` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/semver/7.8.6) |
+| `semver@7.8.6` | pending ClearlyDefined harvest |

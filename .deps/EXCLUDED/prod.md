@@ -12,5 +12,6 @@ This file lists dependencies that do not need CQs or auto-detection does not wor
 | `react-router@7.18.7` | transitive dependency |
 | `react-router-dom@7.18.7` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/react-router-dom/7.18.7) |
 | `launder@1.7.3` | transitive dependency |
-| `cron-parser@5.10.1` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/cron-parser/5.10.1) |
-| `sanitize-html@2.18.2` | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/sanitize-html/2.18.2) |
+| `axios@1.22.0` | pending ClearlyDefined harvest |
+| `cron-parser@5.10.1` | pending ClearlyDefined harvest |
+| `sanitize-html@2.18.2` | pending ClearlyDefined harvest |
