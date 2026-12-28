@@ -207,7 +207,7 @@
 | `@types/lodash@4.17.20` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@types/lodash/4.17.20) |
 | `@types/node-fetch@2.6.13` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@types/node-fetch/2.6.13) |
 | `@types/node-fetch@2.6.9` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@types/node-fetch/2.6.9) |
-| `@types/node@20.8.10` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@types/node/20.8.10) |
+| `@types/node@22.19.0` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@types/node/22.19.0) |
 | `@types/node@24.10.4` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@types/node/24.10.4) |
 | `@types/prop-types@15.7.9` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@types/prop-types/15.7.9) |
 | `@types/qs@6.9.9` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/@types/qs/6.9.9) |
@@ -1216,7 +1216,7 @@
 | `uglify-js@3.19.3` | BSD-2-Clause AND BSD-3-Clause | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/uglify-js/3.19.3) |
 | `unbox-primitive@1.0.2` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/unbox-primitive/1.0.2) |
 | `undefsafe@2.0.5` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/undefsafe/2.0.5) |
-| `undici-types@5.26.5` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/undici-types/5.26.5) |
+| `undici-types@6.21.0` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/undici-types/6.21.0) |
 | `undici-types@7.16.0` | MIT | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/undici-types/7.16.0) |
 | `undici@7.30.5` | MIT | transitive dependency |
 | `unique-filename@3.0.0` | ISC | [clearlydefined](https://clearlydefined.io/definitions/npm/npmjs/-/unique-filename/3.0.0) |
