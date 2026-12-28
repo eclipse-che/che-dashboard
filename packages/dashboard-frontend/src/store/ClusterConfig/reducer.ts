@@ -32,6 +32,7 @@ export const unloadedState: State = {
     allWorkspacesLimit: -1,
     currentArchitecture: undefined,
     githubDeviceAuthEnabled: false,
+    agentSandboxEnabled: false,
   },
 };
 

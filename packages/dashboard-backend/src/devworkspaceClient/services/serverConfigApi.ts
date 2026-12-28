@@ -246,6 +246,10 @@ export class ServerConfigApiService implements IServerConfigApi {
     return cheCustomResource.spec.components?.devfileRegistry?.disableInternalRegistry || false;
   }
 
+  isAgentSandboxEnabled(cheCustomResource: CheClusterCustomResource): boolean {
+    return cheCustomResource.spec.agentSandbox?.enabled === true;
+  }
+
   getExternalDevfileRegistries(
     cheCustomResource: CheClusterCustomResource,
   ): api.IExternalDevfileRegistry[] {

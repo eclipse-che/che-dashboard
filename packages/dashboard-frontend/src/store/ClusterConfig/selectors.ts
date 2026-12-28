@@ -48,3 +48,8 @@ export const selectGithubDeviceAuthEnabled = createSelector(
   selectState,
   state => state.clusterConfig.githubDeviceAuthEnabled === true,
 );
+
+export const selectAgentSandboxEnabled = createSelector(
+  selectState,
+  state => state.clusterConfig.agentSandboxEnabled === true,
+);

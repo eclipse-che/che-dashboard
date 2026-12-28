@@ -38,6 +38,7 @@ async function buildClusterConfig(): Promise<ClusterConfig> {
   const runningWorkspacesLimit = serverConfigApi.getRunningWorkspacesLimit(cheCustomResource);
   const allWorkspacesLimit = serverConfigApi.getAllWorkspacesLimit(cheCustomResource);
   const dashboardFavicon = serverConfigApi.getDashboardLogo(cheCustomResource);
+  const agentSandboxEnabled = serverConfigApi.isAgentSandboxEnabled(cheCustomResource);
   const currentArchitecture = await serverConfigApi.getCurrentArchitecture();
   const clientId = await getDeviceAuthClientId();
 
@@ -48,5 +49,6 @@ async function buildClusterConfig(): Promise<ClusterConfig> {
     runningWorkspacesLimit,
     currentArchitecture,
     githubDeviceAuthEnabled: clientId !== null,
+    agentSandboxEnabled,
   };
 }

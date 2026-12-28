@@ -115,6 +115,10 @@ export class MockStoreBuilder {
             clusterConfig.githubDeviceAuthEnabled ??
             this.state.clusterConfig?.clusterConfig.githubDeviceAuthEnabled ??
             false,
+          agentSandboxEnabled:
+            clusterConfig.agentSandboxEnabled ??
+            this.state.clusterConfig?.clusterConfig.agentSandboxEnabled ??
+            false,
         },
         isLoading,
         error,

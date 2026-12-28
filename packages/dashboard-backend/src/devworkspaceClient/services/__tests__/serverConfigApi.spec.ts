@@ -163,6 +163,23 @@ describe('Server Config API Service', () => {
     expect(res).toBeTruthy();
   });
 
+  test('getting agent sandbox enabled', () => {
+    const customResource = buildCustomResource();
+    // spec.agentSandbox is absent -> the agent sandbox is disabled
+    let res = serverConfigService.isAgentSandboxEnabled(customResource);
+    expect(res).toBeFalsy();
+
+    // spec.agentSandbox.enabled is explicitly false -> disabled
+    customResource.spec.agentSandbox = { enabled: false };
+    res = serverConfigService.isAgentSandboxEnabled(customResource);
+    expect(res).toBeFalsy();
+
+    // spec.agentSandbox.enabled is true -> enabled
+    customResource.spec.agentSandbox = { enabled: true };
+    res = serverConfigService.isAgentSandboxEnabled(customResource);
+    expect(res).toBeTruthy();
+  });
+
   test('getting external devfile registries', () => {
     const res = serverConfigService.getExternalDevfileRegistries(buildCustomResource());
     expect(res.length).toEqual(1);
